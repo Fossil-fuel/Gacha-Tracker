@@ -133,6 +133,28 @@ module.exports = {
       assert.ok(links.indexOf("https://game8.co/games/Zenless-Zone-Zero/archives/457176") >= 0);
     }));
 
+    checks.push(check("Upcoming Version X.Y speculation does not drop current-version stories", () => {
+      const html = [
+        "<div class='p-archiveContent__main'>",
+        "<h2>Everything New in Honkai: Star Rail</h2>",
+        "<h3>Version 4.7 Released</h3>",
+        "<p>Version 4.6 was released on November 10, 2026 (UTC-5).</p>",
+        "<p>Ellen will likely be released in Phase 1 of Version 4.8! She is one of the characters who will be released with the collaboration.</p>",
+        "<th>Version 4.7 New Mission</th>",
+        "<table><tr><td>Now, Lay Laughter to All Stars</td></tr></table>",
+        "<th>Version 4.7 New Events</th>",
+        "<table><tr><td>The Fluffy Movie: Overheated</td><td>November 11, 2026 - December 23, 2026</td></tr></table>",
+        "</div>",
+      ].join("");
+      const parsed = scan.parseGame8Html(html);
+      assert.equal(parsed.version, "4.7", "current released version");
+      assert.ok(parsed.stories.some((s) => /Lay Laughter/i.test(s.title)), "story row kept");
+      const merged = scan.mergeGame8Pages([html], []);
+      assert.equal(merged.version, "4.7");
+      const story = merged.tasks.find((t) => t.kind === "STORY" && /Lay Laughter/i.test(t.label));
+      assert.ok(story, "story task proposed");
+    }));
+
     const failed = checks.filter((c) => !c.ok);
     return { ok: failed.length === 0, checks, title: "Extra scan reads each event page for start and end" };
   },

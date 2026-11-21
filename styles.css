@@ -7463,6 +7463,27 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 .extra-scan-reminder-text {
   margin: 0;
   color: var(--text);
+  flex: 1 1 12rem;
+}
+
+.extra-scan-reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.extra-scan-reminder-dismiss {
+  min-width: 2rem;
+  padding-left: 0.45rem;
+  padding-right: 0.45rem;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.extra-scan-reminder-dismiss:hover {
+  color: var(--text);
 }
 
 .extra-scan-dialog {

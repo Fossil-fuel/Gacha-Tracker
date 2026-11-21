@@ -37,6 +37,9 @@
     if (scan.enabled && !scan.urls.length) scan.urls = extraScanPresetUrls(game);
     if (!scan.versionLabel) scan.versionLabel = "";
     if (!scan.updateEndDate) scan.updateEndDate = null;
+    if (scan.reminderDismissedEndDate != null && !isValidDateStr(scan.reminderDismissedEndDate)) {
+      scan.reminderDismissedEndDate = null;
+    }
     return scan;
   }
 
@@ -61,6 +64,22 @@
     return getDateStr() >= scan.updateEndDate;
   }
 
+  function extraScanReminderVisible(game) {
+    if (!extraScanUpdateEnded(game)) return false;
+    const scan = ensureExtraScan(game);
+    return scan.reminderDismissedEndDate !== scan.updateEndDate;
+  }
+
+  function dismissExtraScanReminder(gameId) {
+    const game = getGame(gameId);
+    if (!game) return;
+    const scan = ensureExtraScan(game);
+    if (!scan.updateEndDate) return;
+    scan.reminderDismissedEndDate = scan.updateEndDate;
+    save();
+    renderActiveTab();
+  }
+
   function filterExtraScanProposals(game, tasks) {
     const existing = (state.extracurricularTasks || [])
       .filter((t) => t && t.gameId === game.id)
@@ -76,7 +95,7 @@
     if (!parent) return;
     getAllGames().forEach((game) => {
       if (onlyGameId && game.id !== onlyGameId) return;
-      if (!extraScanUpdateEnded(game)) return;
+      if (!extraScanReminderVisible(game)) return;
       const scan = ensureExtraScan(game);
       const bar = document.createElement("div");
       bar.className = "extra-scan-reminder";
@@ -88,13 +107,23 @@
       text.appendChild(document.createTextNode(
         " update" + (scan.versionLabel ? " " + scan.versionLabel : "") + " ended — scan for the next extracurricular tasks."
       ));
+      const actions = document.createElement("div");
+      actions.className = "extra-scan-reminder-actions";
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn btn-ghost btn-sm";
       btn.textContent = "Scan now";
       btn.addEventListener("click", () => openExtraScanForGame(game.id));
+      const dismiss = document.createElement("button");
+      dismiss.type = "button";
+      dismiss.className = "btn btn-ghost btn-sm extra-scan-reminder-dismiss";
+      dismiss.setAttribute("aria-label", "Dismiss update reminder for " + (game.name || "this game"));
+      dismiss.textContent = "×";
+      dismiss.addEventListener("click", () => dismissExtraScanReminder(game.id));
+      actions.appendChild(btn);
+      actions.appendChild(dismiss);
       bar.appendChild(text);
-      bar.appendChild(btn);
+      bar.appendChild(actions);
       parent.appendChild(bar);
     });
   }

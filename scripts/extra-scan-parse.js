@@ -197,7 +197,8 @@ function parseGame8Html(html) {
   let releasedOn = null;
   const releases = [];
   const releasedVersions = new Set();
-  const relRe = /version\s+(\d+\.\d+)[^\n]{0,60}?(released|is out|out now)/gi;
+  // Only "Version X.Y Released / was released / is out / out now" — not "will be released … Version X.Y".
+  const relRe = /version\s+(\d+\.\d+)\s+(?:was\s+)?(?:released|is out|out now)\b/gi;
   let rm;
   while ((rm = relRe.exec(plain))) releasedVersions.add(rm[1]);
   const dayRe = /(\d+\.\d+)\s+release day on\s+([A-Za-z.]+\s+\d{1,2},?\s+\d{4})/gi;
@@ -205,7 +206,7 @@ function parseGame8Html(html) {
     releasedVersions.add(rm[1]);
     if (!releasedOn) releasedOn = parseOneDate(rm[2]);
   }
-  const verDateRe = /version\s+(\d+\.\d+)[\s\S]{0,50}?released on\s+([A-Za-z.]+\s+\d{1,2},?\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})/gi;
+  const verDateRe = /version\s+(\d+\.\d+)\s+(?:was\s+)?released on\s+([A-Za-z.]+\s+\d{1,2},?\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})/gi;
   while ((rm = verDateRe.exec(plain))) {
     const date = parseOneDate(rm[2]);
     if (!date) continue;
@@ -216,8 +217,8 @@ function parseGame8Html(html) {
   if (releasedVersions.size) {
     pageVersion = [...releasedVersions].sort(cmpVer).pop();
   } else {
-    const any = plain.match(/\bversion\s+(\d+\.\d+)\b/i);
-    if (any) pageVersion = any[1];
+    const heading = plain.match(/(?:^|\n)\s*version\s+(\d+\.\d+)\s+(?:new |current )/i);
+    if (heading) pageVersion = heading[1];
   }
 
   let section = "other";
@@ -391,15 +392,19 @@ function dedupe(items, keyFn) {
 
 function buildTasksFromParsed(pages) {
   const parsed = pages.filter(Boolean);
-  const storyPages = parsed.filter((p) => (p.stories || []).length && p.version);
   let version = "";
-  if (storyPages.length) {
-    storyPages.sort((a, b) => cmpVer(b.version, a.version));
-    version = storyPages[0].version;
+  // Prefer the highest version that actually has story rows, then dated releases, then page version.
+  const storyVersions = parsed.flatMap((p) => (p.stories || []).map((s) => s.version).filter(Boolean));
+  if (storyVersions.length) {
+    version = storyVersions.slice().sort(cmpVer).pop();
   } else {
-    parsed.forEach((p) => {
-      if (p.version && (!version || cmpVer(p.version, version) > 0)) version = p.version;
-    });
+    const dated = parsed.flatMap((p) => p.releases || []).map((r) => r.version).filter(Boolean);
+    if (dated.length) version = dated.slice().sort(cmpVer).pop();
+    else {
+      parsed.forEach((p) => {
+        if (p.version && (!version || cmpVer(p.version, version) > 0)) version = p.version;
+      });
+    }
   }
   let releasedOn = null;
   parsed.forEach((p) => {
