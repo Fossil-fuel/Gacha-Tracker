@@ -180,7 +180,7 @@ function htmlChunks(html) {
   const cleaned = articleHtml(html)
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "");
-  const re = /<(h2|h3|td|th|li|p)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  const re = /<(h2|h3|h4|td|th|li|p)\b[^>]*>([\s\S]*?)<\/\1>/gi;
   const chunks = [];
   let m;
   while ((m = re.exec(cleaned))) {
@@ -242,8 +242,13 @@ function parseGame8Html(html) {
   function isCurrentSection(text) {
     if (isChromeHeading(text)) return false;
     if (/new (missions?|quests?|events?|characters?|agents?|resonators?|operators?)/i.test(text)) return true;
+    // WuWa/HSR hub tables: "Main Quests", "Version 3.8 Quests", not only "New Mission".
+    if (/^(main|side|companion|tales|exploration) (quests?|missions?)$/i.test(text)) return true;
+    if (/\bversion\s+\d+\.\d+\s+(quests?|missions?|events?)\b/i.test(text)) return true;
     if (/(current|featured|ongoing|upcoming) events?\b/i.test(text)) return true;
-    if (/^(featured|ongoing|upcoming|current)\b/i.test(text)) return true;
+    if (/^(featured|ongoing|current)\b/i.test(text)) return true;
+    // Upcoming events yes; upcoming characters/resonators are leaks, not this patch.
+    if (/^upcoming\b/i.test(text) && !/(character|resonator|agent|operator|banner)/i.test(text)) return true;
     if (pageVersion && text.indexOf(pageVersion) !== -1 && /(quests?|missions?|events?|characters?|agents?|resonators?|operators?)\b/i.test(text)) return true;
     return false;
   }
@@ -279,7 +284,7 @@ function parseGame8Html(html) {
 
   chunks.forEach((chunk) => {
     const text = chunk.text;
-    if (chunk.tag === "h2" || chunk.tag === "h3" || chunk.tag === "th") {
+    if (chunk.tag === "h2" || chunk.tag === "h3" || chunk.tag === "h4" || chunk.tag === "th") {
       lastLabel = text;
       const named = text.match(/(?:released on|releases on)\s+(.+)$/i);
       if (named) {
@@ -295,12 +300,12 @@ function parseGame8Html(html) {
         else if (/^(featured|ongoing|upcoming|current)\b/i.test(text)) section = "event";
         else section = "other";
         const headerVersion = versionIn(text);
-        if (headerVersion && text.indexOf(headerVersion) !== -1 && /version|new |current|featured|ongoing|upcoming/i.test(text)) {
+        if (headerVersion && text.indexOf(headerVersion) !== -1 && /version|new |current|featured|ongoing|upcoming|\d+\.\d+/i.test(text)) {
           sectionVersion = headerVersion;
         }
         return;
       }
-      if (!isColumnHeader(text) && (chunk.tag === "h2" || chunk.tag === "h3" || chunk.tag === "th" || isChromeHeading(text))) {
+      if (!isColumnHeader(text) && (chunk.tag === "h2" || chunk.tag === "h3" || chunk.tag === "h4" || chunk.tag === "th" || isChromeHeading(text))) {
         section = "other";
       }
       return;
@@ -415,7 +420,8 @@ function buildTasksFromParsed(pages) {
   });
   if (!releasedOn) {
     parsed.forEach((p) => {
-      if (version && p.version && p.version !== version) return;
+      // Only borrow a page-level release day from pages that actually have this version's stories.
+      if (version && !(p.stories || []).some((s) => !s.version || s.version === version)) return;
       if (p.releasedOn && (!releasedOn || p.releasedOn < releasedOn)) releasedOn = p.releasedOn;
     });
   }
@@ -567,7 +573,7 @@ function chapterTitle(title) {
   [
     /^season\s+\d+\s+chapter\s+\d+\s*[-–:—]\s*/i,
     /^chapter\s+\d+\s*[-–:—]\s*/i,
-    /^ch\.?\s*\d+\s+act\s+\d+\s*[-–:—]\s*/i,
+    /^ch\.?\s*\d+\s+act\s+\d+\s*[-–:—]?\s*/i,
     /^act\s+\d+\s*[-–:—]\s*/i,
     /^(tales quest|companion quest|companion story|trailblaze continuance|trailblaze mission)\s*[-–:—]\s*/i,
   ].forEach((re) => {

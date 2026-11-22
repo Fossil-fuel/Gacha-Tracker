@@ -155,6 +155,28 @@ module.exports = {
       assert.ok(story, "story task proposed");
     }));
 
+    checks.push(check("WuWa hub: h4 Version Quests + Main Quests cell becomes a story task", () => {
+      const html = [
+        "<div class='p-archiveContent__main'>",
+        "<h3>Version 3.8 is Out Now!</h3>",
+        "<h4>Version 3.8 Quests</h4>",
+        "<table><tr><th>Main Quests</th></tr>",
+        "<tr><td><b>Ch. 4 Act 5</b><hr> <a href='/x'>A Bouquet for Tomorrow</a></td></tr></table>",
+        "<h4>Version 3.8 Events and Game Modes</h4>",
+        "<table><tr><th>3.8 Available Events</th></tr>",
+        "<tr><td>Dreamfield Odyssey</td></tr></table>",
+        "</div>",
+      ].join("");
+      const parsed = scan.parseGame8Html(html);
+      assert.equal(parsed.version, "3.8");
+      assert.ok(parsed.stories.some((s) => /Bouquet for Tomorrow/i.test(s.title)), "main quest row");
+      const merged = scan.mergeGame8Pages([html], []);
+      const story = merged.tasks.find((t) => t.kind === "STORY" && /Bouquet for Tomorrow/i.test(t.label));
+      assert.ok(story, "story task proposed");
+      assert.ok(!/^3\.8\s+Ch\./i.test(story.label), "chapter/act prefix stripped");
+      assert.ok(/3\.8\s+A Bouquet for Tomorrow/i.test(story.label), "label is version + title");
+    }));
+
     const failed = checks.filter((c) => !c.ok);
     return { ok: failed.length === 0, checks, title: "Extra scan reads each event page for start and end" };
   },
