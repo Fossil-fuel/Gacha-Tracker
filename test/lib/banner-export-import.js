@@ -86,6 +86,68 @@ function countUserImageLibraryBlobs(library) {
   return n;
 }
 
+/** Mirrors src/01-core.js isSavePayloadImageHollow — slim backup with image shells but no bytes. */
+function isSavePayloadImageHollow(payload) {
+  if (!payload || typeof payload !== "object") return false;
+  const lib = Array.isArray(payload.userImageLibrary) ? payload.userImageLibrary : [];
+  const blobCount = countUserImageLibraryBlobs(lib);
+  if (lib.length > 0 && blobCount === 0) return true;
+
+  const byId = new Map();
+  lib.forEach((e) => {
+    if (e && e.id) byId.set(String(e.id), e);
+  });
+  let refs = 0;
+  let missing = 0;
+  const checkSrc = (src) => {
+    if (!isUserImageRef(src)) return;
+    refs++;
+    const id = getUserImageIdFromRef(src);
+    const entry = id ? byId.get(id) : null;
+    if (!entry || typeof entry.dataUrl !== "string" || entry.dataUrl.indexOf("data:") !== 0) missing++;
+  };
+  (payload.games || []).forEach((g) => {
+    if (!g) return;
+    checkSrc(g.iconImage);
+    (g.weeklies || []).forEach((t) => checkSrc(t && t.bannerSourceImage));
+    (g.endgame || []).forEach((t) => checkSrc(t && t.bannerSourceImage));
+  });
+  (payload.extracurricularTasks || []).forEach((t) => checkSrc(t && t.bannerSourceImage));
+  return refs > 0 && missing === refs;
+}
+
+/**
+ * Boot decision after storage pressure: never promote a hollow/slim payload into empty IDB.
+ * Returns { writeIdb, preferLegacy } matching initPersistentStorage intent.
+ */
+function decideBootImageWrite(opts) {
+  const o = opts || {};
+  const idb = o.idbPayload || null;
+  const legacy = o.legacyPayload || null;
+  const slim = o.slimPayload || null;
+  let chosen = null;
+  let source = "none";
+  if (idb) {
+    chosen = idb;
+    source = "idb";
+  }
+  if ((!chosen || isSavePayloadImageHollow(chosen)) && legacy && !isSavePayloadImageHollow(legacy)) {
+    chosen = legacy;
+    source = "legacy";
+  } else if (!chosen && legacy) {
+    chosen = legacy;
+    source = "legacy";
+  }
+  if (!chosen && slim) {
+    chosen = slim;
+    source = "slim";
+  }
+  const hollow = isSavePayloadImageHollow(chosen);
+  const writeIdb = !(hollow && source !== "idb");
+  const refuseHollowSeed = !idb && hollow;
+  return { source, hollow, writeIdb: writeIdb && !refuseHollowSeed, refuseHollowSeed, chosen };
+}
+
 /** Preserve blobs when incoming library is slim/meta-only (matches src/01-core.js). */
 function mergeLoadedUserImageLibrary(incomingRaw, existing) {
   const incoming = normalizeLoadedUserImageLibrary(incomingRaw);
@@ -200,6 +262,8 @@ module.exports = {
   cloneUserImageLibraryForSave,
   normalizeLoadedUserImageLibrary,
   countUserImageLibraryBlobs,
+  isSavePayloadImageHollow,
+  decideBootImageWrite,
   mergeLoadedUserImageLibrary,
   buildFullExportPayload,
   buildSlimPayload,

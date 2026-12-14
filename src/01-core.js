@@ -629,6 +629,62 @@
   }
 
   /**
+   * True when a save still remembers My Images / userimg refs but the pixel bytes are gone
+   * (typical slim localStorage backup). Promoting that into IndexedDB permanently wipes images.
+   */
+  function isSavePayloadImageHollow(payload) {
+    if (!payload || typeof payload !== "object") return false;
+    const lib = Array.isArray(payload.userImageLibrary) ? payload.userImageLibrary : [];
+    const blobCount = countUserImageLibraryBlobs(lib);
+    if (lib.length > 0 && blobCount === 0) return true;
+
+    const byId = new Map();
+    lib.forEach((e) => {
+      if (e && e.id) byId.set(String(e.id), e);
+    });
+    let refs = 0;
+    let missing = 0;
+    const checkSrc = (src) => {
+      if (!isUserImageRef(src)) return;
+      refs++;
+      const id = getUserImageIdFromRef(src);
+      const entry = id ? byId.get(id) : null;
+      if (!entry || typeof entry.dataUrl !== "string" || entry.dataUrl.indexOf("data:") !== 0) missing++;
+    };
+    (payload.games || []).forEach((g) => {
+      if (!g) return;
+      checkSrc(g.iconImage);
+      (g.weeklies || []).forEach((t) => checkSrc(t && t.bannerSourceImage));
+      (g.endgame || []).forEach((t) => checkSrc(t && t.bannerSourceImage));
+    });
+    (payload.extracurricularTasks || []).forEach((t) => checkSrc(t && t.bannerSourceImage));
+    return refs > 0 && missing === refs;
+  }
+
+  function rememberImageBlobCount(payloadOrLibrary) {
+    try {
+      const meta = readStorageMeta();
+      const n = Array.isArray(payloadOrLibrary)
+        ? countUserImageLibraryBlobs(payloadOrLibrary)
+        : countUserImageLibraryBlobs(payloadOrLibrary && payloadOrLibrary.userImageLibrary);
+      if (n > 0) {
+        meta.lastImageBlobCount = n;
+        meta.lastImageBlobAt = Date.now();
+        writeStorageMeta(meta);
+      }
+    } catch (_) {}
+  }
+
+  function expectedImageBlobsFromMeta() {
+    try {
+      const meta = readStorageMeta();
+      return Math.max(0, Number(meta.lastImageBlobCount) || 0);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /**
    * Merge an incoming library (export/import/slim/cloud) with what's already in memory.
    * Slim backups intentionally omit dataUrl bytes; applying them must not wipe blobs we still hold.
    * When incoming entries include data URLs, those win (full import/export).
@@ -1628,6 +1684,9 @@
     lastSavedAtMs = Date.now();
     updateLastSavedIndicator(false);
     try {
+      rememberImageBlobCount(JSON.parse(String(jsonStr || "null")));
+    } catch (_) {}
+    try {
       maybeWriteDailySlimBackup(true);
     } catch (_) {}
   }
@@ -1639,13 +1698,18 @@
       })
       .then(function (existing) {
         let toWrite = jsonStr;
+        let incomingObj = null;
+        try {
+          incomingObj = JSON.parse(jsonStr);
+        } catch (_) {
+          incomingObj = null;
+        }
         if (existing) {
           try {
-            const incomingObj = JSON.parse(jsonStr);
             const prevObj = JSON.parse(existing);
-            const inBlobs = countUserImageLibraryBlobs(incomingObj.userImageLibrary);
+            const inBlobs = countUserImageLibraryBlobs(incomingObj && incomingObj.userImageLibrary);
             const prevBlobs = countUserImageLibraryBlobs(prevObj.userImageLibrary);
-            if (prevBlobs > inBlobs) {
+            if (prevBlobs > inBlobs || (isSavePayloadImageHollow(incomingObj) && !isSavePayloadImageHollow(prevObj))) {
               incomingObj.userImageLibrary = mergeLoadedUserImageLibrary(
                 incomingObj.userImageLibrary,
                 prevObj.userImageLibrary
@@ -1654,8 +1718,14 @@
               toWrite = JSON.stringify(incomingObj);
             }
           } catch (_) {}
+        } else if (incomingObj && isSavePayloadImageHollow(incomingObj)) {
+          // Browser may have evicted IndexedDB while a slim localStorage backup remains.
+          // Never re-seed IDB with image-less data — that permanently wipes My Images.
+          return Promise.reject(new Error("Refusing to seed IndexedDB from an image-less backup"));
         }
-        return idbPutFullJson(toWrite);
+        return idbPutFullJson(toWrite).then(function () {
+          rememberImageBlobCount(incomingObj);
+        });
       })
       .then(function () {
         const wasBlocked = idbWriteBlocked;
@@ -1740,47 +1810,98 @@
     return persistLocalFull(jsonStr);
   }
 
+  function parseStorageJson(raw) {
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function enterImageLessRecovery(source, reason) {
+    storageBackend = "local";
+    idbAvailable = false;
+    idbWriteBlocked = true;
+    setIdbFallbackMeta(true, reason || "Loaded without My Images bytes");
+    try {
+      maybeWriteDailySlimBackup(true);
+    } catch (_) {}
+    if (typeof window.__onLoadedWithoutImages === "function") {
+      try {
+        window.__onLoadedWithoutImages({ source: source || "slim" });
+      } catch (_) {}
+    }
+  }
+
   async function initPersistentStorage() {
     let parsed = null;
     let source = "none";
     const priorMeta = readStorageMeta();
+    let idbParsed = null;
     try {
       const idbJson = await idbGetFullJson();
-      if (idbJson) {
-        parsed = JSON.parse(idbJson);
+      idbParsed = parseStorageJson(idbJson);
+      if (idbParsed) {
+        parsed = idbParsed;
         source = "idb";
         idbAvailable = true;
       }
     } catch (_) {}
 
-    if (!parsed) {
-      try {
-        const legacy = localStorage.getItem(STORAGE_KEY);
-        if (legacy) {
-          parsed = JSON.parse(legacy);
-          source = priorMeta.idbBlocked ? "local-fallback" : "legacy";
-        }
-      } catch (_) {}
+    let legacyParsed = null;
+    try {
+      legacyParsed = parseStorageJson(localStorage.getItem(STORAGE_KEY));
+    } catch (_) {}
+
+    // If IndexedDB was evicted or left image-less, prefer an emergency full localStorage copy.
+    if ((!parsed || isSavePayloadImageHollow(parsed)) && legacyParsed && !isSavePayloadImageHollow(legacyParsed)) {
+      parsed = legacyParsed;
+      source = priorMeta.idbBlocked ? "local-fallback" : "legacy";
+    } else if (!parsed && legacyParsed) {
+      parsed = legacyParsed;
+      source = priorMeta.idbBlocked ? "local-fallback" : "legacy";
     }
 
     if (!parsed) {
       try {
-        const slim = localStorage.getItem(STORAGE_SLIM_KEY);
-        if (slim) {
-          parsed = JSON.parse(slim);
+        const slimParsed = parseStorageJson(localStorage.getItem(STORAGE_SLIM_KEY));
+        if (slimParsed) {
+          parsed = slimParsed;
           source = "slim";
         }
       } catch (_) {}
     }
 
     applySavePayload(parsed, { isFirstLoad: !parsed });
+
+    // Only block when image bytes are actually missing (slim with userimg shells, or meta
+    // remembers blobs). A slim save with no My Images history can still migrate to IDB.
+    const hollow =
+      isSavePayloadImageHollow(parsed) ||
+      (expectedImageBlobsFromMeta() > 0 && countUserImageLibraryBlobs(state.userImageLibrary) === 0);
+
+    // Image-less recovery must never be written back as the IndexedDB "full" save.
+    if (hollow && source !== "idb") {
+      enterImageLessRecovery(
+        source,
+        "Loaded from a no-image backup after storage pressure — import a full Export or sign in to restore My Images"
+      );
+      return;
+    }
+
+    if (hollow && source === "idb" && typeof window.__onLoadedWithoutImages === "function") {
+      try {
+        window.__onLoadedWithoutImages({ source: "idb" });
+      } catch (_) {}
+    }
+
     storageBackend = "idb";
 
     try {
       const fullJson = JSON.stringify(buildSavePayload());
-      await idbPutFullJson(fullJson);
-      idbAvailable = true;
-      idbWriteBlocked = false;
+      // Use the same blob-preserving writer as normal saves (refuses hollow seed when IDB empty).
+      await persistIndexedDbFull(fullJson);
       const meta = readStorageMeta();
       meta.backend = "idb";
       meta.migratedFrom = source;
@@ -1792,15 +1913,26 @@
       if (source === "legacy" || source === "local-fallback") {
         try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
       }
-      // Ensure a slim no-image backup exists after migrate / first boot.
       maybeWriteDailySlimBackup(source !== "idb" || !localStorage.getItem(STORAGE_SLIM_KEY));
     } catch (err) {
-      // Fall back to localStorage full saves if IDB write fails.
       idbWriteBlocked = true;
       storageBackend = "local";
-      setIdbFallbackMeta(true, isStorageQuotaError(err) ? "IndexedDB full or over quota" : "IndexedDB write failed");
+      const refuseHollow = /image-less backup/i.test(String(err && err.message || err));
+      setIdbFallbackMeta(
+        true,
+        refuseHollow
+          ? "Refused to replace My Images with a slim backup"
+          : isStorageQuotaError(err)
+            ? "IndexedDB full or over quota"
+            : "IndexedDB write failed"
+      );
+      if (refuseHollow || hollow) {
+        enterImageLessRecovery(source, "Refused to replace My Images with a slim backup");
+        return;
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(buildSavePayload()));
+        rememberImageBlobCount(state.userImageLibrary);
       } catch (_) {}
     }
   }
@@ -2137,7 +2269,14 @@
     }
   };
 
-  window.__uploadLocalToCloud = function () { save({ immediate: true }); };
+  window.__uploadLocalToCloud = function () {
+    // Do not push an image-less local recovery up to cloud and overwrite a good remote save.
+    try {
+      const payload = buildSavePayload();
+      if (isSavePayloadImageHollow(payload) && expectedImageBlobsFromMeta() > 0) return;
+    } catch (_) {}
+    save({ immediate: true });
+  };
 
   function ensureTestGame() {
     if (state.games.some((g) => g.name === "Test")) return;

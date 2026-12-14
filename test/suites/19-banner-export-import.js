@@ -15,6 +15,8 @@ const {
   mergeLoadedUserImageLibrary,
   countUserImageLibraryBlobs,
   normalizeLoadedUserImageLibrary,
+  isSavePayloadImageHollow,
+  decideBootImageWrite,
 } = require("../lib/banner-export-import");
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -208,6 +210,46 @@ module.exports = {
       core.includes("prevBlobs > inBlobs"),
       "IDB save refuses to persist library blob downgrades"
     );
+    assert.ok(
+      core.includes("function isSavePayloadImageHollow"),
+      "core detects image-less slim payloads"
+    );
+    assert.ok(
+      core.includes("Refusing to seed IndexedDB from an image-less backup"),
+      "IDB init refuses to re-seed from slim/no-image backup"
+    );
+    assert.ok(
+      core.includes("enterImageLessRecovery") && core.includes("__onLoadedWithoutImages"),
+      "slim recovery warns instead of promoting hollow save into IDB"
+    );
+    assert.ok(
+      core.includes("expectedImageBlobsFromMeta() > 0"),
+      "cloud upload skips poisoning remote when local images were lost"
+    );
+
+    assert.equal(isSavePayloadImageHollow(state), false, "full state not hollow");
+    assert.ok(isSavePayloadImageHollow(slim), "slim library shells without dataUrls are hollow");
+    assert.equal(countUserImageLibraryBlobs(slim.userImageLibrary), 0, "slim has zero blobs");
+
+    const evicted = decideBootImageWrite({ idbPayload: null, legacyPayload: null, slimPayload: slim });
+    assert.equal(evicted.source, "slim");
+    assert.equal(evicted.hollow, true);
+    assert.equal(evicted.writeIdb, false, "must not re-seed IDB from slim");
+    assert.equal(evicted.refuseHollowSeed, true);
+
+    const withLegacy = decideBootImageWrite({
+      idbPayload: slim,
+      legacyPayload: full,
+      slimPayload: slim,
+    });
+    assert.equal(withLegacy.source, "legacy", "rich localStorage full wins over hollow IDB/slim");
+    assert.equal(withLegacy.hollow, false);
+    assert.equal(withLegacy.writeIdb, true, "rich recovery may write back to IDB");
+
+    const healthy = decideBootImageWrite({ idbPayload: full, legacyPayload: null, slimPayload: slim });
+    assert.equal(healthy.source, "idb");
+    assert.equal(healthy.writeIdb, true);
+
     assert.ok(
       core.includes("userImageLibrary: cloneUserImageLibraryForSave(omitImages)"),
       "buildSavePayload includes userImageLibrary"

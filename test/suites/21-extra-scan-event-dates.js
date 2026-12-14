@@ -150,9 +150,103 @@ module.exports = {
       assert.equal(parsed.version, "4.7", "current released version");
       assert.ok(parsed.stories.some((s) => /Lay Laughter/i.test(s.title)), "story row kept");
       const merged = scan.mergeGame8Pages([html], []);
-      assert.equal(merged.version, "4.7");
+      assert.equal(merged.version, "4.7", "undated Released heading beats older dated release");
+      assert.equal(merged.nextVersion, "4.8");
       const story = merged.tasks.find((t) => t.kind === "STORY" && /Lay Laughter/i.test(t.label));
       assert.ok(story, "story task proposed");
+      assert.equal(story.checked, true, "current-version story stays checked");
+    }));
+
+    checks.push(check("ZZZ hub: ZZZ 3.3 Quests/Events tables without Version word", () => {
+      const html = [
+        "<div class='p-archiveContent__main'>",
+        "<p>Zenless Zone Zero 3.3 went live on October 21, 2026 and featured Phoenix.</p>",
+        "<th colspan=2>ZZZ 3.3 Quests</th>",
+        "<td>Season 3 Chapter 4 - Journey to the Sky</td>",
+        "<th colspan=2>ZZZ 3.3 Outfits</th>",
+        "<td>The Illness Called Life</td>",
+        "<th colspan=2>ZZZ 3.3 Events</th>",
+        "<td>Spooky Funhouse Tales</td>",
+        "<td>Advanced Bounty: Area Patrol</td>",
+        "</div>",
+      ].join("");
+      const parsed = scan.parseGame8Html(html);
+      assert.equal(parsed.version, "3.3");
+      assert.ok(parsed.stories.some((s) => /Journey to the Sky/i.test(s.title)), "3.3 quest story");
+      assert.ok(!parsed.stories.some((s) => /Illness Called Life/i.test(s.title)), "outfits not stories");
+      assert.ok(parsed.events.some((e) => /Spooky Funhouse/i.test(e.title)), "3.3 event");
+      const merged = scan.mergeGame8Pages([html], []);
+      assert.ok(merged.tasks.some((t) => t.kind === "STORY" && /Journey to the Sky/i.test(t.label)));
+      assert.ok(merged.tasks.some((t) => t.kind === "EVENT" && /Advanced Bounty/i.test(t.label)));
+    }));
+
+    checks.push(check("ZZZ 3.4 live guide wins over older 3.3 tables and keeps undated events", () => {
+      const hub = [
+        "<div class='p-archiveContent__main'>",
+        "<p>ZZZ 3.4 released on December 2, 2026! It features the Sunbringers.</p>",
+        "<p><a href='/games/Zenless-Zone-Zero/archives/633149'>3.4 Release Date and Content Guide</a></p>",
+        "<p><a href='/games/Zenless-Zone-Zero/archives/641208'>3.5 Release Date and Content Guide</a></p>",
+        "<th>ZZZ 3.3 Quests</th><td>Season 3 Chapter 4 - Journey to the Sky</td>",
+        "<th>ZZZ 3.3 Events</th><td>Spooky Funhouse Tales</td>",
+        "</div>",
+      ].join("");
+      const guide = [
+        "<div class='p-archiveContent__main'>",
+        "<p>Version 3.4 is now live!</p>",
+        "<p>ZZZ 3.4 released on December 2, 2026.</p>",
+        "<th>ZZZ 3.4 Quests</th>",
+        "<td>Season 3 Chapter 5 - The Finality of the Day</td>",
+        "<th>ZZZ 3.4 Events</th>",
+        "<td>Lost in a Theatrical Dream</td>",
+        "<td>Speak Your Mind Tea Party!</td>",
+        "<td>Opening Act: Enter the Knight</td>",
+        "<td>Help out during the music event with Pom-Pom and clear stages for a successful Bangboo party!</td>",
+        "</div>",
+      ].join("");
+      assert.equal(scan.parseGame8Html(guide).version, "3.4", "live 3.4 not future 3.5");
+      const follows = scan.discoverFollowUps(hub, "https://game8.co/games/Zenless-Zone-Zero");
+      assert.ok(follows.some((u) => /633149/.test(u)), "follow 3.4 content guide");
+      assert.ok(follows.some((u) => /641208/.test(u)), "also follow next 3.5 guide when linked");
+      assert.ok(follows.indexOf(follows.find((u) => /633149/.test(u))) <= follows.indexOf(follows.find((u) => /641208/.test(u))), "released guide before next");
+      const merged = scan.mergeGame8Pages([hub, guide], []);
+      assert.equal(merged.version, "3.4");
+      assert.equal(merged.nextVersion, "3.5");
+      assert.ok(merged.tasks.some((t) => t.kind === "STORY" && /Finality of the Day/i.test(t.label)), "3.4 story");
+      assert.ok(merged.tasks.some((t) => /Theatrical Dream/i.test(t.label)), "3.4 event kept");
+      assert.ok(merged.tasks.some((t) => /Opening Act/i.test(t.label)), "opening act event");
+      assert.ok(!merged.tasks.some((t) => /Help out during the music/i.test(t.label)), "description cell skipped");
+    }));
+
+    checks.push(check("Latest+next version: next-patch story is proposed unchecked", () => {
+      const pages = [
+        [
+          "<div class='p-archiveContent__main'>",
+          "<p>Version 3.4 is now live!</p>",
+          "<p>ZZZ 3.4 released on December 2, 2026.</p>",
+          "<th>ZZZ 3.4 Quests</th><td>Season 3 Chapter 5 - The Finality of the Day</td>",
+          "<th>ZZZ 3.4 Events</th><td>Lost in a Theatrical Dream</td>",
+          "</div>",
+        ].join(""),
+        [
+          "<div class='p-archiveContent__main'>",
+          "<h2>Version 3.5 Summary</h2>",
+          "<th>ZZZ 3.5 Quests</th><td>Season 3 Chapter 6 - Future Arc</td>",
+          "<th>ZZZ 3.5 Events</th><td>Future Festival</td>",
+          "</div>",
+        ].join(""),
+      ];
+      const merged = scan.mergeGame8Pages(pages, []);
+      assert.equal(merged.version, "3.4");
+      assert.equal(merged.nextVersion, "3.5");
+      const cur = merged.tasks.find((t) => t.kind === "STORY" && /Finality/i.test(t.label));
+      const nxt = merged.tasks.find((t) => t.kind === "STORY" && /Future Arc/i.test(t.label));
+      assert.ok(cur, "current story");
+      assert.equal(cur.checked, true);
+      assert.ok(nxt, "next story included");
+      assert.equal(nxt.checked, false, "next patch unchecked by default");
+      const futureEvent = merged.tasks.find((t) => /Future Festival/i.test(t.label));
+      assert.ok(futureEvent, "next event included");
+      assert.equal(futureEvent.checked, false);
     }));
 
     checks.push(check("WuWa hub: h4 Version Quests + Main Quests cell becomes a story task", () => {

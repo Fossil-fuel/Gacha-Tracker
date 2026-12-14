@@ -217,14 +217,29 @@
     const o = opts || {};
     const msg = qs("indexedDbFullMessage");
     const hint = qs("indexedDbFullHint");
-    if (msg) {
-      msg.textContent = o.cloudAvailable
-        ? "Your browser could not write the main IndexedDB save (usually because storage is full). Cloud sync was tried when signed in; this device also kept a localStorage backup. When space is free, the next successful save will move data back into IndexedDB."
-        : "Your browser could not write the main IndexedDB save (usually because storage is full). This session was saved to a localStorage backup instead. When space is free, the next successful save will move data back into IndexedDB.";
-    }
-    if (hint) {
-      hint.textContent =
-        "Export a full backup now so you do not lose progress if the browser clears site data. Freeing My Images can make room for IndexedDB again.";
+    const title = qs("indexedDbFullModalTitle");
+    if (o.missingImages) {
+      if (title) title.textContent = "My Images need a full backup";
+      if (msg) {
+        msg.textContent =
+          "This device loaded a slim backup without image bytes (often after the browser freed storage). Progress tasks are intact, but My Images thumbnails may be blank until you restore a full Export" +
+          (o.cloudAvailable ? " or cloud save that still has the images." : ".");
+      }
+      if (hint) {
+        hint.textContent =
+          "If you exported recently, use Settings → Data → Import. If you use cloud sign-in, sign in to pull a fuller save. Export now once images are restored so this cannot happen again.";
+      }
+    } else {
+      if (title) title.textContent = "IndexedDB is full";
+      if (msg) {
+        msg.textContent = o.cloudAvailable
+          ? "Your browser could not write the main IndexedDB save (usually because storage is full). Cloud sync was tried when signed in; this device also kept a localStorage backup. When space is free, the next successful save will move data back into IndexedDB."
+          : "Your browser could not write the main IndexedDB save (usually because storage is full). This session was saved to a localStorage backup instead. When space is free, the next successful save will move data back into IndexedDB.";
+      }
+      if (hint) {
+        hint.textContent =
+          "Export a full backup now — the daily slim backup cannot restore My Images if the browser clears IndexedDB. Freeing My Images can also make room again.";
+      }
     }
     indexedDbFullModalOpen = true;
     modal.hidden = false;
@@ -233,6 +248,16 @@
     activateModalFocus(modal);
   }
   window.openIndexedDbFullModal = openIndexedDbFullModal;
+
+  window.__onLoadedWithoutImages = function (info) {
+    try {
+      openIndexedDbFullModal({
+        missingImages: true,
+        cloudAvailable: typeof isCloudSaveAvailable === "function" ? isCloudSaveAvailable() : false,
+        source: info && info.source,
+      });
+    } catch (_) {}
+  };
 
   function closeIndexedDbFullModal() {
     const modal = qs("indexedDbFullModal");
@@ -4518,12 +4543,12 @@ function syncTaskCycleEndTimeUI() {
       if (idbBlocked) {
         warnEl.hidden = false;
         warnEl.textContent =
-          "Warning: IndexedDB could not be written. Saves are on a localStorage backup until space is free — Export data recommended.";
+          "Warning: IndexedDB could not be written. Saves are on a localStorage backup until space is free — Export a full backup now (slim daily backup cannot restore My Images).";
       } else if (nearBrowser || nearLocal) {
         warnEl.hidden = false;
         warnEl.textContent = nearLocal
-          ? "Warning: localStorage is nearly full (~5 MB limit). Free space or export a backup before saves start failing."
-          : "Warning: browser storage is nearly full. New saves may fail — export a backup and free space (My Images).";
+          ? "Warning: localStorage is nearly full (~5 MB limit). Export a full backup now — if storage is cleared, My Images cannot come back from the slim backup alone."
+          : "Warning: browser storage is nearly full. Export a full backup now and free space (My Images); otherwise a reload can drop image bytes.";
       } else {
         warnEl.hidden = true;
         warnEl.textContent = "";

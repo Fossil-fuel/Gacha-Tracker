@@ -9,7 +9,8 @@
     ],
     zzz: [
       "https://game8.co/games/Zenless-Zone-Zero",
-      "https://game8.co/games/Zenless-Zone-Zero/archives/614559",
+      "https://game8.co/games/Zenless-Zone-Zero/archives/633149",
+      "https://game8.co/games/Zenless-Zone-Zero/archives/457176",
     ],
     ww: [
       "https://game8.co/games/Wuthering-Waves",
@@ -85,10 +86,16 @@
       .filter((t) => t && t.gameId === game.id)
       .map((t) => extraScanNorm(t.label));
     const list = Array.isArray(tasks) ? tasks : [];
-    return list.filter((task) => {
+    const kept = [];
+    const skipped = [];
+    list.forEach((task) => {
       const key = extraScanNorm(task.label);
-      return key && !existing.some((have) => extraScanLabelsMatch(have, key));
+      if (!key) return;
+      if (existing.some((have) => extraScanLabelsMatch(have, key))) skipped.push(task);
+      else kept.push(task);
     });
+    kept._skippedExisting = skipped;
+    return kept;
   }
 
   function renderExtraScanReminders(parent, onlyGameId) {
@@ -227,10 +234,23 @@
     const intro = document.createElement("p");
     intro.className = "extra-scan-status";
     const ver = payload.version ? "Version " + payload.version : "This update";
+    const skipped = (proposals && proposals._skippedExisting) || [];
     intro.textContent = proposals.length
       ? ver + " for " + (game.name || "this game") + ". Nothing already saved is removed. Pick what to add. Story tasks stay open (end TBD), start on the update date, and name the banner character in the description. Event tasks use the event name only. Start and end dates are read from each event's own page. The description says login bonus, gameplay, spending, reward bonus, returnee, or character trial."
-      : ver + " did not find any new story or event tasks after your latest matching extracurricular task.";
+      : ver + " did not find any new story or event tasks" +
+        (skipped.length ? " — matching ones are already in Extracurricular." : " after your latest matching extracurricular task.");
     wrap.appendChild(intro);
+    if (skipped.length) {
+      const skipNote = document.createElement("p");
+      skipNote.className = "extra-scan-status";
+      const storySkip = skipped.filter((t) => t.kind === "STORY").map((t) => t.label).filter(Boolean);
+      const eventSkip = skipped.filter((t) => t.kind !== "STORY").length;
+      const bits = [];
+      if (storySkip.length) bits.push("Already saved story: " + storySkip.join(", "));
+      if (eventSkip) bits.push(eventSkip + " event(s) already saved (hidden from this list)");
+      skipNote.textContent = bits.join(". ") + ".";
+      wrap.appendChild(skipNote);
+    }
     if (payload.updateEndDate) {
       const endNote = document.createElement("p");
       endNote.className = "extra-scan-status";
