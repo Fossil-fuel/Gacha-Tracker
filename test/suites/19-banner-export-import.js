@@ -218,6 +218,12 @@ module.exports = {
       core.includes("Refusing to seed IndexedDB from an image-less backup"),
       "IDB init refuses to re-seed from slim/no-image backup"
     );
+    assert.ok(core.includes("function chooseBootSavePayload"), "core chooses freshest boot save");
+    assert.ok(core.includes("savedAt: Date.now()"), "saves stamp savedAt for boot freshness");
+    assert.ok(
+      core.includes("Do not mark \"Saved\" here") || core.includes("Writers update the indicator only after a durable write succeeds"),
+      "flushPendingSave must not eagerly mark non-IDB saves as successful"
+    );
     assert.ok(
       core.includes("enterImageLessRecovery") && core.includes("__onLoadedWithoutImages"),
       "slim recovery warns instead of promoting hollow save into IDB"
@@ -250,6 +256,27 @@ module.exports = {
     assert.equal(healthy.source, "idb");
     assert.equal(healthy.writeIdb, true);
 
+    const olderIdb = Object.assign({}, full, { savedAt: 1000, dataVersion: 1, dailiesCompleted: { g1: 3 } });
+    const newerLocal = Object.assign({}, full, { savedAt: 2000, dataVersion: 2, dailiesCompleted: { g1: 4 } });
+    const fresherLocal = decideBootImageWrite({
+      idbPayload: olderIdb,
+      legacyPayload: newerLocal,
+      slimPayload: slim,
+      priorMeta: { idbBlocked: true },
+    });
+    assert.equal(fresherLocal.source, "local-fallback", "newer emergency local beats stale IDB");
+    assert.equal(fresherLocal.chosen.dailiesCompleted.g1, 4, "keeps newer tallies");
+    assert.equal(fresherLocal.writeIdb, true, "may promote newer full local into IDB");
+
+    const blockedNoStamp = decideBootImageWrite({
+      idbPayload: Object.assign({}, full, { dailiesCompleted: { g1: 3 } }),
+      legacyPayload: Object.assign({}, full, { dailiesCompleted: { g1: 4 } }),
+      slimPayload: slim,
+      priorMeta: { idbBlocked: true },
+    });
+    assert.equal(blockedNoStamp.source, "local-fallback", "without stamps, blocked IDB defers to local fallback");
+    assert.equal(blockedNoStamp.chosen.dailiesCompleted.g1, 4);
+
     assert.ok(
       core.includes("userImageLibrary: cloneUserImageLibraryForSave(omitImages)"),
       "buildSavePayload includes userImageLibrary"
@@ -278,6 +305,11 @@ module.exports = {
     assert.ok(
       /settingsImportInput[\s\S]*?My Images restored/.test(modals),
       "import reports restored My Images blob count"
+    );
+    assert.ok(
+      modals.includes("Only drop the emergency full key after IndexedDB actually accepted the import")
+        || modals.includes("if (!idbBlocked)"),
+      "import keeps full localStorage backup when IndexedDB write is blocked"
     );
   },
 };

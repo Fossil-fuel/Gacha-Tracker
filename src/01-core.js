@@ -324,6 +324,7 @@
    * opts: { kind: "banner"|"pfp", label?, dataUrl, category? }
    */
   function addUserImage(opts) {
+    imagesDirty = true;
     const o = opts || {};
     const dataUrl = String(o.dataUrl || "").trim();
     if (!dataUrl || dataUrl.indexOf("data:") !== 0) return null;
@@ -576,6 +577,7 @@
   }
 
   function removeUserImage(id) {
+    imagesDirty = true;
     const key = String(id || "").trim();
     if (!key) return false;
     const list = getUserImageLibrary();
@@ -632,6 +634,107 @@
    * True when a save still remembers My Images / userimg refs but the pixel bytes are gone
    * (typical slim localStorage backup). Promoting that into IndexedDB permanently wipes images.
    */
+  function payloadSavedAtMs(payload) {
+    const n = Number(payload && payload.savedAt);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function payloadDataVersion(payload) {
+    const n = Number(payload && payload.dataVersion);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /**
+   * Pick the freshest usable save among IDB / emergency localStorage / slim.
+   * Never lets an older IndexedDB snapshot silently beat a newer full local backup
+   * (e.g. after quota failure wrote localStorage while IDB stayed stale).
+   */
+  function chooseBootSavePayload(opts) {
+    const o = opts || {};
+    const priorMeta = o.priorMeta || {};
+    const candidates = [];
+    if (o.idbPayload) candidates.push({ source: "idb", payload: o.idbPayload });
+    if (o.legacyPayload) {
+      candidates.push({
+        source: priorMeta.idbBlocked ? "local-fallback" : "legacy",
+        payload: o.legacyPayload,
+      });
+    }
+    if (o.slimPayload) candidates.push({ source: "slim", payload: o.slimPayload });
+    if (!candidates.length) {
+      return { source: "none", payload: null, hollow: false, writeIdb: false, refuseHollowSeed: false };
+    }
+    const nonHollow = candidates.filter((c) => !isSavePayloadImageHollow(c.payload));
+    const pool = nonHollow.length ? nonHollow : candidates.slice();
+    pool.sort((a, b) => {
+      const aHollow = isSavePayloadImageHollow(a.payload);
+      const bHollow = isSavePayloadImageHollow(b.payload);
+      if (aHollow !== bHollow) return aHollow ? 1 : -1;
+      const aBlobs = countUserImageLibraryBlobs(a.payload && a.payload.userImageLibrary);
+      const bBlobs = countUserImageLibraryBlobs(b.payload && b.payload.userImageLibrary);
+      if (aBlobs !== bBlobs) return bBlobs - aBlobs;
+      const aAt = payloadSavedAtMs(a.payload);
+      const bAt = payloadSavedAtMs(b.payload);
+      if (aAt !== bAt) return bAt - aAt;
+      const aVer = payloadDataVersion(a.payload);
+      const bVer = payloadDataVersion(b.payload);
+      if (aVer !== bVer) return bVer - aVer;
+      // No stamps: if IDB was blocked, the emergency local copy is authoritative.
+      if (priorMeta.idbBlocked) {
+        if (a.source !== "idb" && b.source === "idb") return -1;
+        if (b.source !== "idb" && a.source === "idb") return 1;
+      }
+      if (a.source === "idb") return -1;
+      if (b.source === "idb") return 1;
+      return 0;
+    });
+    const best = pool[0];
+    const hollow = isSavePayloadImageHollow(best.payload);
+    const refuseHollowSeed = !o.idbPayload && hollow;
+    const writeIdb = !(hollow && best.source !== "idb") && !refuseHollowSeed;
+    return {
+      source: best.source,
+      payload: best.payload,
+      hollow: hollow,
+      writeIdb: writeIdb,
+      refuseHollowSeed: refuseHollowSeed,
+      candidates: candidates,
+    };
+  }
+
+  function richestImageLibraryAmong(payloads) {
+    let best = null;
+    let bestN = -1;
+    (payloads || []).forEach((p) => {
+      if (!p || !Array.isArray(p.userImageLibrary)) return;
+      const n = countUserImageLibraryBlobs(p.userImageLibrary);
+      if (n > bestN) {
+        bestN = n;
+        best = p.userImageLibrary;
+      }
+    });
+    return best;
+  }
+
+  /** True when `a` should win over `b` for boot/cloud merge (fresher non-hollow preferred). */
+  function preferSavePayload(a, b) {
+    if (!a) return false;
+    if (!b) return true;
+    const aHollow = isSavePayloadImageHollow(a);
+    const bHollow = isSavePayloadImageHollow(b);
+    if (aHollow !== bHollow) return !aHollow;
+    const aAt = payloadSavedAtMs(a);
+    const bAt = payloadSavedAtMs(b);
+    if (aAt !== bAt) return aAt > bAt;
+    const aVer = payloadDataVersion(a);
+    const bVer = payloadDataVersion(b);
+    if (aVer !== bVer) return aVer > bVer;
+    const aBlobs = countUserImageLibraryBlobs(a.userImageLibrary);
+    const bBlobs = countUserImageLibraryBlobs(b.userImageLibrary);
+    return aBlobs >= bBlobs;
+  }
+
+
   function isSavePayloadImageHollow(payload) {
     if (!payload || typeof payload !== "object") return false;
     const lib = Array.isArray(payload.userImageLibrary) ? payload.userImageLibrary : [];
@@ -1529,12 +1632,16 @@
       defaultAdjustForDST: state.defaultAdjustForDST,
       primaryServer: state.primaryServer || "america",
       historyCompact: state.historyCompact || null,
+      // Wall-clock stamp so boot can prefer a newer emergency localStorage copy over a stale IndexedDB snapshot.
+      savedAt: Date.now(),
     };
   }
 
   const SAVE_DEBOUNCE_MS = 200;
   let saveTimer = null;
   let pendingSaveJson = null;
+  // When false, debounced saves omit image bytes (IDB merge restores them).
+  let imagesDirty = true;
   /**
    * Persistence mode — swap later without rewriting call sites:
    * - "localPrimary": IndexedDB is source of truth; cloud (__cloudSave) is optional mirror when signed in.
@@ -1758,20 +1865,27 @@
         showIdbFullModalOnNextSave = true;
         setIdbFallbackMeta(true, isStorageQuotaError(err) ? "IndexedDB full or over quota" : "IndexedDB write failed");
         try {
-          persistToLocalStorageFull(jsonStr);
+          let emergency = jsonStr;
+          try {
+            const obj = JSON.parse(jsonStr);
+            if (isSavePayloadImageHollow(obj)) emergency = JSON.stringify(buildSavePayload());
+          } catch (_) {}
+          persistToLocalStorageFull(emergency);
+          // Local emergency copy succeeded — indicator already reflects backup mode.
+          return;
         } catch (localErr) {
           updateLastSavedIndicator(true);
           throw localErr;
         }
-        // Saved to localStorage backup — do not reject the overall save.
       });
     }
     try {
       persistToLocalStorageFull(jsonStr);
-    } catch (_) {
+      return Promise.resolve();
+    } catch (err) {
       updateLastSavedIndicator(true);
+      return Promise.reject(err);
     }
-    return Promise.resolve();
   }
 
   function persistCloudMirror(jsonStr) {
@@ -1798,16 +1912,25 @@
         } catch (_) {}
       }
     }
+    let localStr = jsonStr;
+    let cloudStr = jsonStr;
+    try {
+      const obj = JSON.parse(jsonStr);
+      if (isSavePayloadImageHollow(obj) && expectedImageBlobsFromMeta() > 0) {
+        // Light save omitted bytes — never mirror a hollow copy to cloud or emergency localStorage.
+        cloudStr = JSON.stringify(buildSavePayload());
+      }
+    } catch (_) {}
     // When Firebase is signed in: cloud → IndexedDB → localStorage fallback.
     // Otherwise: IndexedDB → localStorage fallback.
     if (isCloudSaveAvailable() || PERSISTENCE_MODE === "cloudPrimary") {
-      return persistCloudMirror(jsonStr)
+      return persistCloudMirror(cloudStr)
         .catch(function () {})
         .then(function () {
-          return persistLocalFull(jsonStr);
+          return persistLocalFull(localStr);
         });
     }
-    return persistLocalFull(jsonStr);
+    return persistLocalFull(localStr);
   }
 
   function parseStorageJson(raw) {
@@ -1842,11 +1965,7 @@
     try {
       const idbJson = await idbGetFullJson();
       idbParsed = parseStorageJson(idbJson);
-      if (idbParsed) {
-        parsed = idbParsed;
-        source = "idb";
-        idbAvailable = true;
-      }
+      if (idbParsed) idbAvailable = true;
     } catch (_) {}
 
     let legacyParsed = null;
@@ -1854,26 +1973,29 @@
       legacyParsed = parseStorageJson(localStorage.getItem(STORAGE_KEY));
     } catch (_) {}
 
-    // If IndexedDB was evicted or left image-less, prefer an emergency full localStorage copy.
-    if ((!parsed || isSavePayloadImageHollow(parsed)) && legacyParsed && !isSavePayloadImageHollow(legacyParsed)) {
-      parsed = legacyParsed;
-      source = priorMeta.idbBlocked ? "local-fallback" : "legacy";
-    } else if (!parsed && legacyParsed) {
-      parsed = legacyParsed;
-      source = priorMeta.idbBlocked ? "local-fallback" : "legacy";
-    }
+    let slimParsed = null;
+    try {
+      slimParsed = parseStorageJson(localStorage.getItem(STORAGE_SLIM_KEY));
+    } catch (_) {}
 
-    if (!parsed) {
-      try {
-        const slimParsed = parseStorageJson(localStorage.getItem(STORAGE_SLIM_KEY));
-        if (slimParsed) {
-          parsed = slimParsed;
-          source = "slim";
-        }
-      } catch (_) {}
-    }
+    const bootChoice = chooseBootSavePayload({
+      idbPayload: idbParsed,
+      legacyPayload: legacyParsed,
+      slimPayload: slimParsed,
+      priorMeta: priorMeta,
+    });
+    parsed = bootChoice.payload;
+    source = bootChoice.source;
 
     applySavePayload(parsed, { isFirstLoad: !parsed });
+    // If we picked a fresher tally snapshot that happened to carry fewer image bytes,
+    // fold blobs back in from whichever candidate still has them.
+    try {
+      const richLib = richestImageLibraryAmong([idbParsed, legacyParsed, slimParsed].filter(Boolean));
+      if (richLib && countUserImageLibraryBlobs(richLib) > countUserImageLibraryBlobs(state.userImageLibrary)) {
+        state.userImageLibrary = mergeLoadedUserImageLibrary(state.userImageLibrary, richLib);
+      }
+    } catch (_) {}
 
     // Only block when image bytes are actually missing (slim with userimg shells, or meta
     // remembers blobs). A slim save with no My Images history can still migrate to IDB.
@@ -1937,7 +2059,26 @@
     }
   }
 
+  let persistentStorageReadyResolve = null;
+  const persistentStorageReadyPromise = new Promise(function (resolve) {
+    persistentStorageReadyResolve = resolve;
+  });
+  const _initPersistentStorageInner = initPersistentStorage;
+  initPersistentStorage = async function () {
+    try {
+      await _initPersistentStorageInner();
+    } finally {
+      if (persistentStorageReadyResolve) {
+        persistentStorageReadyResolve();
+        persistentStorageReadyResolve = null;
+      }
+    }
+  };
   window.initPersistentStorage = initPersistentStorage;
+  window.whenPersistentStorageReady = function () {
+    return persistentStorageReadyPromise;
+  };
+
 
   function formatStorageBytes(bytes) {
     const n = Number(bytes);
@@ -2207,12 +2348,14 @@
       let writeP;
       if (isPerfDebugEnabled()) writeP = perfMeasure("save.flush", () => writeSavePayload(json));
       else writeP = writeSavePayload(json);
-      // IndexedDB path updates the indicator when the write resolves.
-      if (storageBackend !== "idb") {
-        lastSavedAtMs = Date.now();
-        updateLastSavedIndicator(false);
-      }
-      return writeP && typeof writeP.then === "function" ? writeP : Promise.resolve();
+      // Writers update the indicator only after a durable write succeeds.
+      // Do not mark "Saved" here — that hid double-failure (IDB + localStorage) cases.
+      writeP = writeP && typeof writeP.then === "function" ? writeP : Promise.resolve();
+      return writeP.catch(function () {
+        updateLastSavedIndicator(true);
+        // Keep the UI responsive; the failed indicator is the signal.
+        return null;
+      });
     } catch (_) {
       pendingSaveJson = null;
       if (saveTimer) {
@@ -2226,8 +2369,17 @@
 
   function saveImpl(opts) {
     const options = opts || {};
-    const payload = buildSavePayload();
+    // Debounced tally/UI saves skip re-stringifying My Images when unchanged.
+    // Immediate / forceImages / cloud-connected paths keep a full payload.
+    const light =
+      !options.immediate &&
+      !options.forceImages &&
+      !imagesDirty &&
+      storageBackend === "idb" &&
+      !idbWriteBlocked;
+    const payload = buildSavePayload(light ? { omitImages: true } : undefined);
     const jsonStr = JSON.stringify(payload);
+    if (!light) imagesDirty = false;
     if (options.immediate) {
       pendingSaveJson = jsonStr;
       return flushPendingSave();
@@ -2251,14 +2403,34 @@
     }
   }
 
+  window.markImagesDirty = function () { imagesDirty = true; };
+
   window.flushPendingSave = flushPendingSave;
 
   window.__applyCloudData = function (jsonStr) {
     try {
-      const parsed = JSON.parse(jsonStr);
-      applySavePayload(parsed, { isFirstLoad: false });
+      const cloud = JSON.parse(jsonStr);
+      let local = null;
+      try {
+        local = buildSavePayload();
+      } catch (_) {
+        local = null;
+      }
+      // Keep fresher local (including after offline edits) instead of silently clobbering.
+      if (local && preferSavePayload(local, cloud)) {
+        if (typeof window.__uploadLocalToCloud === "function") window.__uploadLocalToCloud();
+        return;
+      }
+      applySavePayload(cloud, { isFirstLoad: false });
+      try {
+        const richLib = richestImageLibraryAmong([cloud, local].filter(Boolean));
+        if (richLib && countUserImageLibraryBlobs(richLib) > countUserImageLibraryBlobs(state.userImageLibrary)) {
+          state.userImageLibrary = mergeLoadedUserImageLibrary(state.userImageLibrary, richLib);
+        }
+      } catch (_) {}
+      imagesDirty = true;
       storageBackend = "idb";
-      save({ immediate: true });
+      save({ immediate: true, forceImages: true });
       renderAll();
     } catch (_) {
       try {
@@ -2275,7 +2447,7 @@
       const payload = buildSavePayload();
       if (isSavePayloadImageHollow(payload) && expectedImageBlobsFromMeta() > 0) return;
     } catch (_) {}
-    save({ immediate: true });
+    save({ immediate: true, forceImages: true });
   };
 
   function ensureTestGame() {
@@ -2986,7 +3158,7 @@
 
     const bounds = isManualResetTask(task)
       ? getManualPeriodBoundsForDateStr(task, game, type, cycleRefDateStr)
-      : getCycleBoundsForTaskType(type, task, new Date(cycleRefDateStr + "T12:00:00"), game);
+      : resolveCycleBoundsForCompletionDate(type, task, game, cycleRefDateStr);
     if (!bounds) return { ok: false, reason: "Cycle not found" };
     const owned = getCalendarDatesForBounds(bounds);
     if (!owned.length) return { ok: false, reason: "Empty cycle" };
@@ -4241,7 +4413,7 @@
       return { ok: false, reason: "Use manual-reset skip for this task" };
     }
 
-    const bounds = getCycleBoundsForTaskType(type, resolved.task, new Date(dateStr + "T12:00:00"), resolved.game);
+    const bounds = resolveCycleBoundsForCompletionDate(type, resolved.task, resolved.game, dateStr);
     if (!bounds) return { ok: false, reason: "That date is outside this task's cycles" };
 
     const existing = getCycleCompletionDateStr(type, key, dateStr);
@@ -4873,8 +5045,9 @@
   /** Calendar date (YYYY-MM-DD) when this task unlocks in the cycle containing refDateStr. */
   function getTaskUnlockDateStr(type, task, game, refDateStr) {
     if (!task || (type !== "weeklies" && type !== "endgame")) return refDateStr;
-    const moment = isValidDateStr(refDateStr) ? new Date(refDateStr + "T12:00:00") : getSimulatedNow();
-    const bounds = getCycleBoundsForTaskType(type, task, moment, game);
+    const bounds = isValidDateStr(refDateStr)
+      ? resolveCycleBoundsForCompletionDate(type, task, game, refDateStr)
+      : getCycleBoundsForTaskType(type, task, getSimulatedNow(), game);
     if (!bounds) return refDateStr;
     const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
     if (!dates.length) return refDateStr;
@@ -4931,7 +5104,7 @@
     }
     const { game, task } = resolveTaskFromKey(type, key);
     if (!game || !task) return null;
-    const bounds = getCycleBoundsForTaskType(type, task, new Date(refDateStr + "T12:00:00"), game);
+    const bounds = resolveCycleBoundsForCompletionDate(type, task, game, refDateStr);
     return findCompletionDateInBounds(key, type, bounds);
   }
 
@@ -5011,7 +5184,7 @@
         out.push(t);
         return;
       }
-      const bounds = getCycleBoundsForTaskType(type, task, new Date(t.dateStr + "T12:00:00"), game);
+      const bounds = resolveCycleBoundsForCompletionDate(type, task, game, t.dateStr);
       if (!bounds) {
         out.push(t);
         return;
@@ -5052,7 +5225,7 @@
     Object.keys(state.completionByDate || {}).forEach((ds) => {
       if (ds < startStr || ds > endStr) return;
       if (!(state.completionByDate[ds][type] || []).includes(key)) return;
-      const bounds = getCycleBoundsForTaskType(type, task, new Date(ds + "T12:00:00"), game);
+      const bounds = resolveCycleBoundsForCompletionDate(type, task, game, ds);
       if (!bounds) return;
       starts.add(getDateStr(bounds.cycleStart));
     });
@@ -7076,7 +7249,7 @@
           );
           const cycleMap = new Map();
           stamps.forEach((t) => {
-            const bounds = getCycleBoundsForTaskType(type, task, new Date(t.dateStr + "T12:00:00"), game);
+            const bounds = resolveCycleBoundsForCompletionDate(type, task, game, t.dateStr);
             if (!bounds) return;
             const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
             if (!dates.length) return;
@@ -7164,7 +7337,7 @@
         inGroup = (state.completionTimestamps || []).filter((t) => {
           if (!t || t.taskType !== choice.type || t.gameId !== choice.gameId || t.taskId !== taskId) return false;
           if (!isValidDateStr(t.dateStr)) return false;
-          const bounds = getCycleBoundsForTaskType(choice.type, task, new Date(t.dateStr + "T12:00:00"), game);
+          const bounds = resolveCycleBoundsForCompletionDate(choice.type, task, game, t.dateStr);
           if (!bounds) return false;
           const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
           return dates.length && dates[0] === cycleStart;
@@ -7202,7 +7375,7 @@
     if (!isValidDateStr(refDateStr)) return null;
     const { game, task } = resolveTaskFromKey(type, key);
     if (!game || !task) return null;
-    const bounds = getCycleBoundsForTaskType(type, task, new Date(refDateStr + "T12:00:00"), game);
+    const bounds = resolveCycleBoundsForCompletionDate(type, task, game, refDateStr);
     if (!bounds) return null;
     const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
     const adjacent = isAdjacentCycleBounds(bounds);
@@ -7350,7 +7523,7 @@
             if (!includeGame(gameId)) return;
             const { game, task, taskId } = resolveTaskFromKey(type, key);
             if (!game || !task) return;
-            const bounds = getCycleBoundsForTaskType(type, task, new Date(ds + "T12:00:00"), game);
+            const bounds = resolveCycleBoundsForCompletionDate(type, task, game, ds);
             if (!bounds) return;
             const cycleStart = getDateStr(bounds.cycleStart);
             const cycleKey = type + "|" + key + "|" + cycleStart;
@@ -7676,7 +7849,7 @@
 
           const cycleMap = new Map(); // cycleStart -> { calEarliest, tsEarliest, stamps: [] }
           const ensureCycle = (ds) => {
-            const bounds = getCycleBoundsForTaskType(type, task, new Date(ds + "T12:00:00"), game);
+            const bounds = resolveCycleBoundsForCompletionDate(type, task, game, ds);
             if (!bounds) return null;
             const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
             if (!dates.length) return null;
@@ -8018,7 +8191,7 @@
       const task = (taskList || []).find((t) => (t.id || t.label) === edit.taskId);
       if (!task) return;
       const key = edit.gameId + "." + edit.taskId;
-      const bounds = getCycleBoundsForTaskType(type, task, new Date(edit.cycleStart + "T12:00:00"), game);
+      const bounds = resolveCycleBoundsForCompletionDate(type, task, game, edit.cycleStart);
       if (!bounds) return;
       const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
       if (!dates.length || dates[0] !== edit.cycleStart) return;
@@ -8166,7 +8339,7 @@
 
   function getOwnedCycleDatesForTask(type, game, task, cycleStart) {
     if (!game || !task || !isValidDateStr(cycleStart)) return [];
-    const bounds = getCycleBoundsForTaskType(type, task, new Date(cycleStart + "T12:00:00"), game);
+    const bounds = resolveCycleBoundsForCompletionDate(type, task, game, cycleStart);
     if (!bounds) return [];
     const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
     if (!dates.length || dates[0] !== cycleStart) return [];
@@ -8176,7 +8349,7 @@
   /** Same cycle membership as scanDataConflicts (noon on the stamp dateStr). */
   function stampBelongsToScanCycle(type, task, game, stamp, cycleStart) {
     if (!stamp || !task || !game || !isValidDateStr(stamp.dateStr) || !isValidDateStr(cycleStart)) return false;
-    const bounds = getCycleBoundsForTaskType(type, task, new Date(stamp.dateStr + "T12:00:00"), game);
+    const bounds = resolveCycleBoundsForCompletionDate(type, task, game, stamp.dateStr);
     if (!bounds) return false;
     const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
     return !!(dates.length && dates[0] === cycleStart);
@@ -8425,21 +8598,21 @@
 
           Object.keys(state.completionByDate || {}).forEach((ds) => {
             if (!((state.completionByDate[ds][type] || []).includes(key))) return;
-            const bounds = getCycleBoundsForTaskType(type, task, new Date(ds + "T12:00:00"), game);
+            const bounds = resolveCycleBoundsForCompletionDate(type, task, game, ds);
             if (!bounds) return;
             const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
             if (dates.length) cycleStarts.add(dates[0]);
           });
           (state.completionTimestamps || []).forEach((t) => {
             if (t.taskType !== type || t.gameId !== game.id || t.taskId !== taskId || !isValidDateStr(t.dateStr)) return;
-            const bounds = getCycleBoundsForTaskType(type, task, new Date(t.dateStr + "T12:00:00"), game);
+            const bounds = resolveCycleBoundsForCompletionDate(type, task, game, t.dateStr);
             if (!bounds) return;
             const dates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
             if (dates.length) cycleStarts.add(dates[0]);
           });
 
           [...cycleStarts].sort().forEach((startStr) => {
-            const bounds = getCycleBoundsForTaskType(type, task, new Date(startStr + "T12:00:00"), game);
+            const bounds = resolveCycleBoundsForCompletionDate(type, task, game, startStr);
             if (!bounds) return;
             const cycleDates = getCalendarDatesInCycleRange(bounds.cycleStart, bounds.cycleEnd, bounds.nextCycleStart);
             if (cycleDates.length === 0) return;
@@ -8727,6 +8900,9 @@
         const gameId = game.id;
         const hour = getResetHour(game, "resetHour", getDefaultResetHour(), game, now);
         const minute = Number.isFinite(game.resetMinute) ? game.resetMinute : 0;
+        const baseTz = getResetTimezoneForGame(game);
+        const tz = getTimezoneForTaskDst(game, baseTz);
+        const offsetRef = getOffsetRefDateForTask(game, tz);
         let lastStr = state.lastProcessedResets.dailies[gameId];
         if (!lastStr) {
           let earliestStr = null;
@@ -8734,15 +8910,21 @@
             const dayData = state.completionByDate[dateStr] || { dailies: [] };
             if ((dayData.dailies || []).includes(gameId) && (!earliestStr || dateStr < earliestStr)) earliestStr = dateStr;
           });
-          lastStr = earliestStr ? (() => { const d = new Date(earliestStr + "T12:00:00"); d.setDate(d.getDate() - 1); return getDateStr(d); })() : todayStr;
+          lastStr = earliestStr ? addDaysToDateStr(earliestStr, -1) : todayStr;
         }
-        let d = new Date(lastStr + "T12:00:00");
-        d.setDate(d.getDate() + 1);
+        // Walk game-day keys (not browser-local Date walls) so America/Asia servers stay consistent.
+        let dateStr = addDaysToDateStr(lastStr, 1);
         let lastProcessed = lastStr;
-        while (getDateStr(d) <= todayStr) {
-          const dateStr = getDateStr(d);
-          const periodStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute, 0, 0);
-          const periodEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, hour, minute, 0, 0);
+        while (dateStr <= todayStr) {
+          const y = parseInt(dateStr.slice(0, 4), 10);
+          const mo = parseInt(dateStr.slice(5, 7), 10) - 1;
+          const day = parseInt(dateStr.slice(8, 10), 10);
+          const periodStart = createDateInTimezone(y, mo, day, hour, minute, tz, offsetRef);
+          const nextStr = addDaysToDateStr(dateStr, 1);
+          const ny = parseInt(nextStr.slice(0, 4), 10);
+          const nmo = parseInt(nextStr.slice(5, 7), 10) - 1;
+          const nday = parseInt(nextStr.slice(8, 10), 10);
+          const periodEnd = createDateInTimezone(ny, nmo, nday, hour, minute, tz, offsetRef);
           if (now >= periodStart) {
             didChange = true;
             state.dailiesAttempted[gameId] = getAttemptedAmount(state.dailiesAttempted, gameId) + 1;
@@ -8754,7 +8936,7 @@
             }
             lastProcessed = dateStr;
           }
-          d.setDate(d.getDate() + 1);
+          dateStr = nextStr;
         }
         state.lastProcessedResets.dailies[gameId] = lastProcessed;
       }
@@ -9183,17 +9365,26 @@
         }
       });
       if (!earliestStr) return result;
-      const hour = getResetHour(game, "resetHour", getDefaultResetHour());
+      const hour = getResetHour(game, "resetHour", getDefaultResetHour(), game, now);
       const minute = Number.isFinite(game.resetMinute) ? game.resetMinute : 0;
-      let d = new Date(earliestStr + "T12:00:00");
-      while (getDateStr(d) <= todayStr) {
-        const dateStr = getDateStr(d);
+      const baseTz = getResetTimezoneForGame(game);
+      const tz = getTimezoneForTaskDst(game, baseTz);
+      const offsetRef = getOffsetRefDateForTask(game, tz);
+      let dateStr = earliestStr;
+      while (dateStr <= todayStr) {
         const dayData = state.completionByDate[dateStr] || { dailies: [] };
         const completed = (dayData.dailies || []).includes(gameId) ? 1 : 0;
-        const periodStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute, 0, 0);
-        const periodEnd = new Date(periodStart.getTime() + 24 * 60 * 60 * 1000);
+        const y = parseInt(dateStr.slice(0, 4), 10);
+        const mo = parseInt(dateStr.slice(5, 7), 10) - 1;
+        const day = parseInt(dateStr.slice(8, 10), 10);
+        const periodStart = createDateInTimezone(y, mo, day, hour, minute, tz, offsetRef);
+        const nextStr = addDaysToDateStr(dateStr, 1);
+        const ny = parseInt(nextStr.slice(0, 4), 10);
+        const nmo = parseInt(nextStr.slice(5, 7), 10) - 1;
+        const nday = parseInt(nextStr.slice(8, 10), 10);
+        const periodEnd = createDateInTimezone(ny, nmo, nday, hour, minute, tz, offsetRef);
         result.push({ periodStart, periodEnd, completed });
-        d.setDate(d.getDate() + 1);
+        dateStr = nextStr;
       }
     } else if (type === "weeklies") {
       const task = (game.weeklies || []).find((t) => (game.id + "." + (t.id || t.label)) === key);

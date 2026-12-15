@@ -249,6 +249,32 @@ module.exports = {
       assert.equal(futureEvent.checked, false);
     }));
 
+    checks.push(check("Major version hop: 3.6 live + 4.0 tables uses 4.0 as next, unchecked", () => {
+      const pages = [
+        [
+          "<div class='p-archiveContent__main'>",
+          "<p>Version 3.6 is now live!</p>",
+          "<th>ZZZ 3.6 Events</th><td>Glowing Treasure</td><td>December 2, 2099 - December 12, 2099</td>",
+          "</div>",
+        ].join(""),
+        [
+          "<div class='p-archiveContent__main'>",
+          "<th>ZZZ 4.0 Events</th><td>Midnight Parade</td><td>December 2, 2099 - December 31, 2099</td>",
+          "</div>",
+        ].join(""),
+      ];
+      const merged = scan.mergeGame8Pages(pages, []);
+      assert.equal(merged.version, "3.6");
+      assert.equal(merged.nextVersion, "4.0", "nearest higher version, not forced 3.7");
+      const cur = merged.tasks.find((t) => /Glowing Treasure/i.test(t.label));
+      const nxt = merged.tasks.find((t) => /Midnight Parade/i.test(t.label));
+      assert.ok(cur, "current event kept");
+      assert.equal(cur.checked, true);
+      assert.ok(nxt, "major-next event included");
+      assert.equal(nxt.checked, false, "major-next unchecked");
+      assert.equal(merged.updateEndDate, "2099-12-12", "reminder end ignores unchecked next-patch");
+    }));
+
     checks.push(check("WuWa hub: h4 Version Quests + Main Quests cell becomes a story task", () => {
       const html = [
         "<div class='p-archiveContent__main'>",

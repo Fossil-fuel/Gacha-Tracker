@@ -3618,7 +3618,7 @@ function syncTaskCycleEndTimeUI() {
     }
 
     if (ctx.type !== "dailies" && ctx.task && typeof getCycleBoundsForTaskType === "function") {
-      const bounds = getCycleBoundsForTaskType(ctx.type, ctx.task, new Date(dateStr + "T12:00:00"), ctx.game);
+      const bounds = resolveCycleBoundsForCompletionDate(ctx.type, ctx.task, ctx.game, dateStr);
       if (!bounds) {
         alert("That completion date is outside this task's cycles.");
         return;
@@ -3859,8 +3859,8 @@ function syncTaskCycleEndTimeUI() {
       const server = serverEl && ["america", "asia", "europe"].includes(serverEl.value) ? serverEl.value : "america";
 
       state.tab = "games";
-      const primaryServer = state.primaryServer && ["america", "asia", "europe"].includes(state.primaryServer) ? state.primaryServer : "america";
-      if (preset) addGame(name, { ...preset, presetId: preset.id, server: primaryServer });
+      // Always honor the Server dropdown (presets previously ignored it and used primaryServer).
+      if (preset) addGame(name, { ...preset, presetId: preset.id, server });
       else addGame(name, { presetId: null, server });
       closeGameModal();
     });
@@ -5831,8 +5831,12 @@ function syncTaskCycleEndTimeUI() {
           if (typeof clearCompletionUndoStack === "function") clearCompletionUndoStack();
           const afterSave = function () {
             try {
-              // Drop any stale legacy full key; force a fresh slim meta backup for disaster recovery.
-              try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+              // Only drop the emergency full key after IndexedDB actually accepted the import.
+              // If IDB is blocked, keep localStorage as the durable copy (otherwise My Images vanish).
+              const idbBlocked = typeof getIdbWriteBlocked === "function" && getIdbWriteBlocked();
+              if (!idbBlocked) {
+                try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+              }
               if (typeof maybeWriteDailySlimBackup === "function") maybeWriteDailySlimBackup(true);
             } catch (_) {}
             // bulk state change: full refresh
@@ -6339,6 +6343,7 @@ function syncTaskCycleEndTimeUI() {
     };
 
     next.bannerSourceImage = dataUrl;
+        if (typeof markImagesDirty === "function") markImagesDirty();
     next.bannerViews = {
       home: fill("home", TASK_BANNER_TARGETS.home.aspect),
       games: fill("games", TASK_BANNER_TARGETS.games.aspect),
@@ -6349,6 +6354,7 @@ function syncTaskCycleEndTimeUI() {
   function applyTaskBannersToSavePayload(next) {
     if (taskModal.bannerSource) {
       next.bannerSourceImage = taskModal.bannerSource;
+        if (typeof markImagesDirty === "function") markImagesDirty();
       const img = taskBannerCrop.sourceImg;
       const imageAspect = (img && img.naturalWidth > 0)
         ? (img.naturalWidth / img.naturalHeight)

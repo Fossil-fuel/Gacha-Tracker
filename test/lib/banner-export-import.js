@@ -116,36 +116,77 @@ function isSavePayloadImageHollow(payload) {
   return refs > 0 && missing === refs;
 }
 
+function payloadSavedAtMs(payload) {
+  const n = Number(payload && payload.savedAt);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function payloadDataVersion(payload) {
+  const n = Number(payload && payload.dataVersion);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Mirrors src/01-core.js chooseBootSavePayload — freshest non-hollow save wins.
+ */
+function chooseBootSavePayload(opts) {
+  const o = opts || {};
+  const priorMeta = o.priorMeta || {};
+  const candidates = [];
+  if (o.idbPayload) candidates.push({ source: "idb", payload: o.idbPayload });
+  if (o.legacyPayload) {
+    candidates.push({
+      source: priorMeta.idbBlocked ? "local-fallback" : "legacy",
+      payload: o.legacyPayload,
+    });
+  }
+  if (o.slimPayload) candidates.push({ source: "slim", payload: o.slimPayload });
+  if (!candidates.length) {
+    return { source: "none", payload: null, hollow: false, writeIdb: false, refuseHollowSeed: false, chosen: null };
+  }
+  const nonHollow = candidates.filter((c) => !isSavePayloadImageHollow(c.payload));
+  const pool = nonHollow.length ? nonHollow : candidates.slice();
+  pool.sort((a, b) => {
+    const aHollow = isSavePayloadImageHollow(a.payload);
+    const bHollow = isSavePayloadImageHollow(b.payload);
+    if (aHollow !== bHollow) return aHollow ? 1 : -1;
+    const aBlobs = countUserImageLibraryBlobs(a.payload && a.payload.userImageLibrary);
+    const bBlobs = countUserImageLibraryBlobs(b.payload && b.payload.userImageLibrary);
+    if (aBlobs !== bBlobs) return bBlobs - aBlobs;
+    const aAt = payloadSavedAtMs(a.payload);
+    const bAt = payloadSavedAtMs(b.payload);
+    if (aAt !== bAt) return bAt - aAt;
+    const aVer = payloadDataVersion(a.payload);
+    const bVer = payloadDataVersion(b.payload);
+    if (aVer !== bVer) return bVer - aVer;
+    if (priorMeta.idbBlocked) {
+      if (a.source !== "idb" && b.source === "idb") return -1;
+      if (b.source !== "idb" && a.source === "idb") return 1;
+    }
+    if (a.source === "idb") return -1;
+    if (b.source === "idb") return 1;
+    return 0;
+  });
+  const best = pool[0];
+  const hollow = isSavePayloadImageHollow(best.payload);
+  const refuseHollowSeed = !o.idbPayload && hollow;
+  const writeIdb = !(hollow && best.source !== "idb") && !refuseHollowSeed;
+  return {
+    source: best.source,
+    payload: best.payload,
+    hollow,
+    writeIdb,
+    refuseHollowSeed,
+    chosen: best.payload,
+  };
+}
+
 /**
  * Boot decision after storage pressure: never promote a hollow/slim payload into empty IDB.
  * Returns { writeIdb, preferLegacy } matching initPersistentStorage intent.
  */
 function decideBootImageWrite(opts) {
-  const o = opts || {};
-  const idb = o.idbPayload || null;
-  const legacy = o.legacyPayload || null;
-  const slim = o.slimPayload || null;
-  let chosen = null;
-  let source = "none";
-  if (idb) {
-    chosen = idb;
-    source = "idb";
-  }
-  if ((!chosen || isSavePayloadImageHollow(chosen)) && legacy && !isSavePayloadImageHollow(legacy)) {
-    chosen = legacy;
-    source = "legacy";
-  } else if (!chosen && legacy) {
-    chosen = legacy;
-    source = "legacy";
-  }
-  if (!chosen && slim) {
-    chosen = slim;
-    source = "slim";
-  }
-  const hollow = isSavePayloadImageHollow(chosen);
-  const writeIdb = !(hollow && source !== "idb");
-  const refuseHollowSeed = !idb && hollow;
-  return { source, hollow, writeIdb: writeIdb && !refuseHollowSeed, refuseHollowSeed, chosen };
+  return chooseBootSavePayload(opts || {});
 }
 
 /** Preserve blobs when incoming library is slim/meta-only (matches src/01-core.js). */
@@ -263,6 +304,8 @@ module.exports = {
   normalizeLoadedUserImageLibrary,
   countUserImageLibraryBlobs,
   isSavePayloadImageHollow,
+  payloadSavedAtMs,
+  chooseBootSavePayload,
   decideBootImageWrite,
   mergeLoadedUserImageLibrary,
   buildFullExportPayload,

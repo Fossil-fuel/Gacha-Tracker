@@ -11,3 +11,15 @@ Thumbs.db
 
 # Optional: uncomment to avoid committing Firebase config with real keys
 # firebase-config.js
+
+# Local scratch / restore (never commit)
+tmp-ww-*
+tmp-*.json
+tmp-*.html
+assets/.models/
+assets/_src_restore/
+*.pth
+scripts/_patch_*.py
+scripts/_check_*.js
+scripts/_fault_probe.js
+scripts/_tmp-*.js

@@ -89,6 +89,23 @@ function nextPatchVersion(ver) {
   return m[1] + "." + (Number(m[2]) + 1);
 }
 
+/** Prefer the nearest higher version seen on pages (handles 3.6 → 4.0); else speculate patch+1. */
+function inferNextVersion(latest, parsed) {
+  if (!latest) return "";
+  const seen = new Set();
+  (parsed || []).forEach((p) => {
+    if (!p) return;
+    if (p.version) seen.add(p.version);
+    (p.releasedVersions || []).forEach((v) => v && seen.add(v));
+    (p.releases || []).forEach((r) => r && r.version && seen.add(r.version));
+    (p.stories || []).forEach((s) => s && s.version && seen.add(s.version));
+    (p.events || []).forEach((e) => e && e.version && seen.add(e.version));
+  });
+  const higher = [...seen].filter((v) => cmpVer(v, latest) > 0).sort(cmpVer);
+  if (higher.length) return higher[0];
+  return nextPatchVersion(latest);
+}
+
 function versionInScanScope(v, latest, next) {
   if (!latest) return true;
   if (!v) return true;
@@ -447,7 +464,7 @@ function buildTasksFromParsed(pages) {
     });
   }
   // Also keep the next patch (e.g. 3.4 + 3.5) so a mid-patch Game8 update cannot strand the scan.
-  const nextVersion = nextPatchVersion(version);
+  const nextVersion = inferNextVersion(version, parsed);
   const releasedKnown = new Set(releaseMarkers);
 
   function releaseDayFor(ver) {
@@ -836,7 +853,11 @@ function applyEventPageDates(built, eventPages, today) {
     const key = normLabel(detail.title);
     if (!key || seen.has(key)) return;
     if (!headingIsTask(detail.title, "event")) return;
+    const detailVer = detail.version || "";
+    if (detailVer && result.version && !versionInScanScope(detailVer, result.version, result.nextVersion)) return;
     seen.add(key);
+    const upcoming =
+      !!(result.nextVersion && detailVer && detailVer === result.nextVersion && detailVer !== result.version);
     result.tasks.push({
       kind: "EVENT",
       label: detail.title,
@@ -844,31 +865,36 @@ function applyEventPageDates(built, eventPages, today) {
       endDate: detail.endDate,
       endDateTBD: !detail.endDate,
       description: eventDescription(detail.title, ""),
-      checked: !SKIP_EVENT.test(detail.title),
+      checked: upcoming ? false : !SKIP_EVENT.test(detail.title),
     });
   });
+  // Reminder end from current-version rows before past events are unchecked (next-patch is already unchecked).
+  let updateEnd = null;
+  result.tasks.forEach((task) => {
+    if (task.kind !== "EVENT" || !task.endDate || task.checked === false) return;
+    if (!updateEnd || task.endDate > updateEnd) updateEnd = task.endDate;
+  });
+  result.updateEndDate = updateEnd;
   result.tasks.forEach((task) => {
     if (task.kind === "EVENT" && task.endDate && task.endDate < todayIso) task.checked = false;
-  });
-  result.tasks.forEach((task) => {
-    if (task.kind === "EVENT" && task.endDate && (!result.updateEndDate || task.endDate > result.updateEndDate)) {
-      result.updateEndDate = task.endDate;
-    }
   });
   return result;
 }
 
 function mergeGame8Pages(htmlList, eventPages) {
   const parsed = (htmlList || []).map((html) => parseGame8Html(html));
+  const built = buildTasksFromParsed(parsed);
   const fromTables = parsed.flatMap((page) => page.events || [])
     .filter((ev) => ev.startDate || ev.endDate)
+    .filter((ev) => versionInScanScope(ev.version, built.version, built.nextVersion))
     .map((ev) => ({
       title: ev.title,
       startDate: ev.startDate || null,
       endDate: ev.endDate || null,
       sawEnd: !!ev.endDate,
+      version: ev.version || "",
     }));
-  return applyEventPageDates(buildTasksFromParsed(parsed), fromTables.concat(eventPages || []));
+  return applyEventPageDates(built, fromTables.concat(eventPages || []));
 }
 
 function discoverFollowUps(html, pageUrl) {
@@ -912,8 +938,10 @@ function discoverFollowUps(html, pageUrl) {
   const latestGuide = (releasedGuides.length ? releasedGuides : contentGuides)[0] || null;
   if (latestGuide) {
     out.push(latestGuide.href);
-    const nextVer = nextPatchVersion(latestGuide.ver);
-    const nextGuide = contentGuides.find((l) => l.ver === nextVer);
+    const higherGuides = contentGuides
+      .filter((l) => l.ver && cmpVer(l.ver, latestGuide.ver) > 0)
+      .sort((a, b) => cmpVer(a.ver, b.ver));
+    const nextGuide = higherGuides[0] || contentGuides.find((l) => l.ver === nextPatchVersion(latestGuide.ver));
     if (nextGuide && !out.includes(nextGuide.href)) out.push(nextGuide.href);
   }
   const versionLinks = links.filter((l) => l.ver && (/^version\s+\d+\.\d+$/i.test(l.text) || /update summary|released|is out|content guide/i.test(l.text)));
@@ -933,5 +961,7 @@ module.exports = {
   discoverEventPages,
   parseEventDetail,
   applyEventPageDates,
+  nextPatchVersion,
+  inferNextVersion,
   normLabel,
 };

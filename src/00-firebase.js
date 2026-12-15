@@ -67,16 +67,26 @@
         return;
       }
 
-      fetchCloudData().then(function (cloudData) {
-        if (cloudData && typeof window.__applyCloudData === "function") {
-          window.__applyCloudData(cloudData);
-        } else if (typeof window.__uploadLocalToCloud === "function") {
-          window.__uploadLocalToCloud();
-        }
-        window.__firebaseAuthReady();
-      }).catch(function () {
-        window.__firebaseAuthReady();
-      });
+      const ready =
+        typeof window.whenPersistentStorageReady === "function"
+          ? window.whenPersistentStorageReady()
+          : Promise.resolve();
+      ready
+        .catch(function () {})
+        .then(function () {
+          return fetchCloudData();
+        })
+        .then(function (cloudData) {
+          if (cloudData && typeof window.__applyCloudData === "function") {
+            window.__applyCloudData(cloudData);
+          } else if (typeof window.__uploadLocalToCloud === "function") {
+            window.__uploadLocalToCloud();
+          }
+          window.__firebaseAuthReady();
+        })
+        .catch(function () {
+          window.__firebaseAuthReady();
+        });
     }
 
     auth.onAuthStateChanged(onAuthStateChanged);

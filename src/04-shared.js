@@ -228,6 +228,7 @@
   }
 
   let taskMasonryResizeObserver = null;
+  let taskMasonryObservedRoot = null;
   /**
    * Pack task cards into a staggered masonry grid.
    * Packs once on open; does not reshuffle as images load (banner aspect-ratio
@@ -236,7 +237,11 @@
   function scheduleTaskMasonry(root) {
     if (!root) return;
     requestAnimationFrame(() => {
-      applyTaskMasonry(root, { force: true });
+      const itemCount = root.querySelectorAll(".task-item, .task-card, .extra-card").length;
+      const sig = String(itemCount) + "|" + String(root.dataset.masonryPreferred || "") + "|" + String(root.dataset.masonryMax || "");
+      const force = root.dataset.masonrySig !== sig;
+      root.dataset.masonrySig = sig;
+      applyTaskMasonry(root, { force: force });
       if (typeof ResizeObserver === "undefined") return;
       if (!taskMasonryResizeObserver) {
         taskMasonryResizeObserver = new ResizeObserver((entries) => {
@@ -245,7 +250,11 @@
         });
       }
       try {
+        if (taskMasonryObservedRoot && taskMasonryObservedRoot !== root) {
+          try { taskMasonryResizeObserver.unobserve(taskMasonryObservedRoot); } catch (_) {}
+        }
         taskMasonryResizeObserver.observe(root);
+        taskMasonryObservedRoot = root;
       } catch (_) {}
     });
   }
