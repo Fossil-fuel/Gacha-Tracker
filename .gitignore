@@ -1,13 +1,20 @@
 # Dependencies
 node_modules/
 
+# Packaged desktop app
+dist/
+
 # OS files
 .DS_Store
 Thumbs.db
 
-# Editor
+# Editor / agent
 .vscode/
 .idea/
+.cursor/
+
+# Icon draft references (not product assets)
+icon-palette-*.jpg
 
 # Optional: uncomment to avoid committing Firebase config with real keys
 # firebase-config.js

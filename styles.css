@@ -607,6 +607,48 @@ body {
   min-height: 300px;
 }
 
+.content-card.panel-enter {
+  animation: panel-enter 0.38s ease;
+}
+
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content-card.panel-enter {
+    animation: none;
+  }
+}
+
+.about-continue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+}
+
+.about-continue p {
+  margin: 0;
+}
+
+.about-continue-end {
+  margin-top: 1.5rem;
+}
+
 .panel {
   display: none;
 }
@@ -617,6 +659,50 @@ body {
 
 .panel-header {
   margin-bottom: 1.25rem;
+}
+
+.home-intro {
+  margin-top: 0.15rem;
+}
+
+html[data-hide-page-descriptions="true"] .panel-desc,
+html[data-hide-page-descriptions="true"] .home-intro {
+  display: none;
+}
+
+.backup-reminder {
+  margin: 0 0 1rem;
+}
+
+.backup-reminder-text {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.backup-reminder-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid color-mix(in srgb, #c45c26 55%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, #c45c26 18%, var(--bg-elevated));
+}
+
+.backup-reminder-warn .backup-reminder-text {
+  color: var(--text);
+  flex: 1;
+  min-width: 12rem;
+}
+
+.settings-last-export {
+  margin: -0.35rem 0 1rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }
 
 .panel-header h2 {
@@ -1508,6 +1594,100 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-panel);
+}
+
+.home-dwe-checklist-scroll.can-scroll-more {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 2.75rem), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 2.75rem), transparent 100%);
+}
+
+.home-first-game {
+  margin: 0.25rem 0 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.home-first-game-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.home-first-game-note {
+  margin: 0 0 0.85rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.home-first-game-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.6rem;
+}
+
+.home-first-game-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.home-first-game-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.home-first-game-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  flex: none;
+}
+
+.home-first-game-custom {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.data-game-switcher {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  max-width: 22rem;
+}
+
+.data-game-switcher label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.data-game-select {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+
+html.is-desktop-app .sidebar-reset-compare,
+html.is-desktop-app .sidebar-dst-dates,
+html.is-desktop-app .sidebar-hint {
+  display: none;
 }
 
 /* Home checklist: single row, horizontal scroll (override page masonry) */
@@ -3399,6 +3579,60 @@ html[data-compact="true"] .history-calendar-grid {
   color: var(--text-muted);
 }
 
+.settings-storage-section + .settings-storage-section {
+  margin-top: 1.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.settings-local-file {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.55rem 0 0.7rem;
+  padding: 0.55rem 0.55rem 0.55rem 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.settings-local-file-path {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.settings-local-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.settings-local-file-row .settings-hint {
+  margin: 0;
+}
+
+.settings-local-file .btn,
+.settings-local-file-row .btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .settings-local-file,
+  .settings-local-file-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-local-file .btn,
+  .settings-local-file-row .btn {
+    margin-left: auto;
+  }
+}
+
 .data-excl-toggle-wrap {
   margin-bottom: 1rem;
 }
@@ -4648,6 +4882,11 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.settings-nav-item[hidden],
+.settings-section-dropdown-menu [role="option"][hidden] {
+  display: none;
 }
 
 .settings-nav-item {
@@ -7586,4 +7825,118 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 .extra-scan-url-row input {
   flex: 1;
   min-width: 0;
+}
+
+.app-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.app-update-bar[hidden] {
+  display: none;
+}
+
+.app-update-bar p {
+  margin: 0;
+}
+
+.app-update-link {
+  color: var(--accent-hover);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-update-link:hover {
+  text-decoration: underline;
+}
+
+.download-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+}
+
+.download-top h1 {
+  margin: 0.35rem 0 0.5rem;
+  font-size: 1.75rem;
+}
+
+.download-back {
+  color: var(--accent-hover);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.download-back:hover {
+  text-decoration: underline;
+}
+
+.download-lead,
+.download-note {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.download-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.download-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.2rem 1.2rem;
+}
+
+.download-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.download-card-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.download-latest {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bg);
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+}
+
+.download-meta {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.download-notes {
+  margin: 0.8rem 0 1rem;
+  padding-left: 1.15rem;
+  line-height: 1.45;
+}
+
+.download-notes li + li {
+  margin-top: 0.35rem;
+}
+
+.download-card .btn {
+  text-decoration: none;
 }

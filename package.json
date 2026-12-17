@@ -1,12 +1,59 @@
 {
   "name": "gatcha-tracker",
+  "version": "1.0.0",
+  "description": "Desktop Gacha Tracker. Each person's save stays on their own PC.",
+  "author": "Fossil-fuel",
   "private": true,
+  "main": "electron/main.js",
   "scripts": {
     "dev": "node scripts/dev-server.js",
     "start": "node scripts/dev-server.js",
+    "app": "electron .",
     "build": "node build.js",
+    "dist": "node build.js && electron-builder --win portable",
     "test": "node test/run.js",
     "test:list": "node test/run.js --list",
     "benchmark:info": "node -e \"console.log('Tag: benchmark/2026-07-31-pre-refactor'); console.log('Restore: git switch --detach benchmark/2026-07-31-pre-refactor'); console.log('Or reset main (destructive): git reset --hard benchmark/2026-07-31-pre-refactor');\""
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.gachatracker.app",
+    "productName": "Gacha Tracker",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "scripts/dev-server.js",
+      "scripts/disk-save.js",
+      "scripts/extra-scan-parse.js",
+      "index.html",
+      "download.html",
+      "privacy.html",
+      "releases.json",
+      "favicon.ico",
+      "app.js",
+      "styles.css",
+      "styles-mobile.css",
+      "firebase-config.js",
+      "assets/**/*",
+      "!assets/.models/**",
+      "!assets/_src_restore/**",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "portable"
+      ],
+      "signAndEditExecutable": true
+    },
+    "portable": {
+      "artifactName": "Gacha-Tracker-Windows.exe"
+    }
   }
 }

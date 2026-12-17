@@ -2,8 +2,13 @@
     const container = document.getElementById("homeContainer");
     if (!container) return;
     container.innerHTML = "";
+    renderBackupReminder(container);
     if (typeof renderExtraScanReminders === "function") renderExtraScanReminders(container);
     const games = getAllGames();
+    if (!games.length) {
+      renderHomeFirstGame(container);
+      return;
+    }
     const todayStr = getDateStr();
     const now = getSimulatedNow();
     const dDone = games.filter((g) => g.dailies && (state.completionByDate[getDailyPeriodDateStr(g, now)] || {}).dailies?.includes(g.id)).length;
@@ -158,6 +163,7 @@
         });
         requestAnimationFrame(() => {
           syncHomeDailyCardSizes(grid);
+          markChecklistScrollFade(grid.closest(".home-dwe-checklist-scroll"));
           grid.querySelectorAll("img").forEach((img) => {
             if (img.complete) return;
             img.addEventListener("load", () => syncHomeDailyCardSizes(grid), { once: true });
@@ -172,6 +178,7 @@
               document.querySelectorAll(".home-dwe-checklist-scroll .task-grid[data-type=\"dailies\"]").forEach((g) => {
                 syncHomeDailyCardSizes(g);
               });
+              document.querySelectorAll(".home-dwe-checklist-scroll").forEach((scroll) => markChecklistScrollFade(scroll));
             }, 100);
           });
         }
@@ -202,6 +209,7 @@
       }
       scroll.appendChild(grid);
       section.appendChild(scroll);
+      markChecklistScrollFade(scroll);
       return section;
     }
 
@@ -225,5 +233,97 @@
     checklistWrap.appendChild(renderChecklistGrid(weekliesItems, "Weeklies", "weeklies"));
     checklistWrap.appendChild(renderChecklistGrid(endgameItems, "Endgame", "endgame"));
     container.appendChild(checklistWrap);
+  }
+
+  function markChecklistScrollFade(scroll) {
+    if (!scroll) return;
+    const apply = () => {
+      const more = scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 12;
+      scroll.classList.toggle("can-scroll-more", more);
+    };
+    apply();
+    if (!scroll.dataset.fadeBound) {
+      scroll.dataset.fadeBound = "1";
+      scroll.addEventListener("scroll", apply, { passive: true });
+    }
+    requestAnimationFrame(apply);
+  }
+
+  function renderHomeFirstGame(container) {
+    const panel = document.createElement("section");
+    panel.className = "home-first-game";
+    const title = document.createElement("h3");
+    title.className = "home-first-game-title";
+    title.textContent = "Pick a game to start";
+    panel.appendChild(title);
+    const note = document.createElement("p");
+    note.className = "home-first-game-note";
+    note.textContent = "Choose a preset and its daily, weekly, and endgame tasks are ready to check off.";
+    panel.appendChild(note);
+    const list = document.createElement("div");
+    list.className = "home-first-game-list";
+    const presets = typeof GAME_PRESETS !== "undefined" && Array.isArray(GAME_PRESETS) ? GAME_PRESETS : [];
+    const server = state.primaryServer && ["america", "asia", "europe"].indexOf(state.primaryServer) !== -1
+      ? state.primaryServer
+      : "america";
+    presets.forEach((preset) => {
+      if (!preset || !preset.id) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "home-first-game-btn";
+      const iconPath = typeof resolvePresetIconPath === "function"
+        ? resolvePresetIconPath({ id: preset.id, presetId: preset.id, iconStockId: preset.iconStockId })
+        : "";
+      if (iconPath) {
+        const img = document.createElement("img");
+        img.className = "home-first-game-icon";
+        img.alt = "";
+        img.draggable = false;
+        img.src = typeof resolveStockBannerUrl === "function" ? resolveStockBannerUrl(iconPath) : iconPath;
+        btn.appendChild(img);
+      }
+      const label = document.createElement("span");
+      label.textContent = preset.name || preset.id;
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        addGame(preset.name || "New game", { ...preset, presetId: preset.id, server: server });
+      });
+      list.appendChild(btn);
+    });
+    const custom = document.createElement("button");
+    custom.type = "button";
+    custom.className = "home-first-game-btn home-first-game-custom";
+    custom.textContent = "Custom game";
+    custom.addEventListener("click", () => {
+      if (typeof openGameModal === "function") openGameModal();
+    });
+    list.appendChild(custom);
+    panel.appendChild(list);
+    container.appendChild(panel);
+  }
+
+  function renderBackupReminder(container) {
+    const when = typeof getLastFullExportAt === "function" ? getLastFullExportAt() : "";
+    const stamp = typeof formatFullExportStamp === "function" ? formatFullExportStamp(when) : (when || "No full export yet");
+    const warn = typeof imagesLiveOnlyInBrowser === "function" && imagesLiveOnlyInBrowser();
+    const bar = document.createElement("div");
+    bar.className = warn ? "backup-reminder backup-reminder-warn" : "backup-reminder";
+    const text = document.createElement("p");
+    text.className = "backup-reminder-text";
+    text.textContent = warn
+      ? "My Images are only in this browser. Export a full backup so they are not lost if the browser clears storage. Last full export: " + stamp + "."
+      : "Last full export: " + stamp + ".";
+    bar.appendChild(text);
+    if (warn) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-add btn-sm";
+      btn.textContent = "Export data";
+      btn.addEventListener("click", () => {
+        if (typeof exportFullBackup === "function") exportFullBackup();
+      });
+      bar.appendChild(btn);
+    }
+    container.appendChild(bar);
   }
 

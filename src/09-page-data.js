@@ -43,6 +43,43 @@
     ].join("|");
   }
 
+  function renderDataGameSwitcher(container, currentId) {
+    const games = getAllGames();
+    if (!games.length) return;
+    const row = document.createElement("div");
+    row.className = "data-game-switcher";
+    const label = document.createElement("label");
+    label.htmlFor = "dataGameSelect";
+    label.textContent = "Game";
+    const select = document.createElement("select");
+    select.id = "dataGameSelect";
+    select.className = "data-game-select";
+    if (!currentId) {
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Choose a game";
+      select.appendChild(placeholder);
+    }
+    games.forEach((g) => {
+      const option = document.createElement("option");
+      option.value = g.id;
+      option.textContent = g.name || "Game";
+      if (g.id === currentId) option.selected = true;
+      select.appendChild(option);
+    });
+    select.addEventListener("change", () => {
+      const nextId = select.value;
+      if (!nextId || nextId === state.dataSelectedGameId) return;
+      state.dataSelectedGameId = nextId;
+      state.gamesSelectedId = nextId;
+      lastDataViewKey = "";
+      renderActiveTab();
+    });
+    row.appendChild(label);
+    row.appendChild(select);
+    container.appendChild(row);
+  }
+
   function renderData() {
     const container = document.getElementById("dataContainer");
     if (!container) return;
@@ -51,10 +88,23 @@
     lastDataViewKey = viewKey;
     const game = getGame(state.dataSelectedGameId);
     if (!game) {
-      container.innerHTML = "<p class=\"empty-state\">Select a game from the Data list in the sidebar to view its data.</p>";
+      container.innerHTML = "";
+      if (getAllGames().length) {
+        renderDataGameSwitcher(container, "");
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "Choose a game above to view its data.";
+        container.appendChild(empty);
+      } else {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "Add a game to view its data.";
+        container.appendChild(empty);
+      }
       return;
     }
     container.innerHTML = "";
+    renderDataGameSwitcher(container, game.id);
     const gameTitle = document.createElement("h3");
     gameTitle.className = "data-game-title";
     gameTitle.textContent = game.name;

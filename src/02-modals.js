@@ -4524,12 +4524,14 @@ function syncTaskCycleEndTimeUI() {
     const warnEl = qs("settingsStorageWarning") || card.querySelector("#settingsStorageWarning");
     const surfaces = info.surfaces || {};
     if (surfacesEl) {
-      surfacesEl.textContent = [
+      const bits = [
         (surfaces.indexedDB && surfaces.indexedDB.label) || "IndexedDB",
         (surfaces.localStorage && surfaces.localStorage.label) || "localStorage",
         (surfaces.firebase && surfaces.firebase.label) || "Firebase",
-      ].join(" · ");
+      ];
+      surfacesEl.textContent = bits.join(" · ");
     }
+    refreshLocalSaveFileStatus();
 
     const browserQuota = info.quota;
     const usage = info.usage;
@@ -4635,6 +4637,8 @@ function syncTaskCycleEndTimeUI() {
       unavailable: fbUnavailable,
     });
 
+    paintLastExportLabel();
+
     if (detailEl) {
       const bits = [];
       if (info.supported && info.usage != null) {
@@ -4644,6 +4648,109 @@ function syncTaskCycleEndTimeUI() {
       if (info.quotaNote) bits.push(info.quotaNote);
       detailEl.textContent = bits.join(" · ");
     }
+  }
+
+  function paintLocalSaveFile(info) {
+    const pathEl = qs("settingsLocalFilePath");
+    const statusEl = qs("settingsLocalFileStatus");
+    const openBtn = qs("settingsOpenSaveFileBtn");
+    const detectBtn = qs("settingsDetectSaveFileBtn");
+    const local = typeof isLocalHubHost === "function" && isLocalHubHost();
+    if (openBtn) openBtn.disabled = !local;
+    if (detectBtn) detectBtn.disabled = !local;
+    if (!local) {
+      if (pathEl) pathEl.textContent = "Browser only";
+      if (statusEl) statusEl.textContent = "The public site keeps data in the browser. The Windows app keeps a save file on the PC.";
+      return;
+    }
+    const filePath = (info && info.path) || (typeof window.__diskSavePath === "string" ? window.__diskSavePath : "");
+    if (pathEl) pathEl.textContent = filePath || "Looking for the save file…";
+    if (!statusEl) return;
+    if (!info) {
+      statusEl.textContent = "Detect checks this PC and shows the save file.";
+      return;
+    }
+    if (info.exists) {
+      const size = typeof formatStorageBytes === "function" ? formatStorageBytes(Number(info.bytes) || 0) : (Number(info.bytes) || 0) + " B";
+      const lead = info.opened === "file" ? "Opened the save file" : info.opened === "reveal" ? "Showing the save file" : "Found";
+      statusEl.textContent = lead + " · " + size;
+    } else if (info.opened === "reveal") {
+      statusEl.textContent = "No save file yet. Opened the folder where it will be saved.";
+    } else if (info.error) {
+      statusEl.textContent = info.error;
+    } else {
+      statusEl.textContent = "No save file yet. It is created when this PC has a real save.";
+    }
+  }
+
+  function refreshLocalSaveFileStatus() {
+    if (typeof isLocalHubHost !== "function" || !isLocalHubHost() || typeof fetch !== "function") {
+      paintLocalSaveFile(null);
+      return Promise.resolve();
+    }
+    return fetch("/api/disk-save-status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.path) {
+          try { window.__diskSavePath = data.path; } catch (_) {}
+        }
+        paintLocalSaveFile(data);
+      })
+      .catch(() => {
+        paintLocalSaveFile({ path: window.__diskSavePath || "", error: "Could not check the save file." });
+      });
+  }
+
+  function requestLocalSaveAction(target) {
+    const statusEl = qs("settingsLocalFileStatus");
+    if (typeof isLocalHubHost !== "function" || !isLocalHubHost()) {
+      paintLocalSaveFile(null);
+      return Promise.resolve();
+    }
+    return fetch("/api/disk-save-open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: target }),
+    })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data: data || {} })))
+      .then((result) => {
+        const data = result.data;
+        if (data && data.path) {
+          try { window.__diskSavePath = data.path; } catch (_) {}
+        }
+        paintLocalSaveFile(data);
+        if (!result.ok && statusEl && data && data.error) statusEl.textContent = data.error;
+      })
+      .catch(() => {
+        if (statusEl) statusEl.textContent = "Could not open the save file.";
+      });
+  }
+
+  function paintLastExportLabel() {
+    const el = qs("settingsLastExport");
+    if (!el || typeof formatFullExportStamp !== "function") return;
+    const when = typeof getLastFullExportAt === "function" ? getLastFullExportAt() : "";
+    el.textContent = "Last full export: " + formatFullExportStamp(when);
+  }
+
+  function exportFullBackup() {
+    if (typeof flushPendingSave === "function") flushPendingSave();
+    save({ immediate: true });
+    const raw = JSON.stringify(buildSavePayload());
+    if (!raw || raw === "{}") {
+      alert("Nothing to export yet — local save is empty.");
+      return;
+    }
+    const payload = JSON.stringify({ [STORAGE_KEY]: raw }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "gacha-tracker-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    if (typeof rememberFullExport === "function") rememberFullExport();
+    paintLastExportLabel();
+    if (state.tab === "home" && typeof renderActiveTab === "function") renderActiveTab();
   }
 
   function refreshSettingsStorageUsage() {
@@ -5131,6 +5238,8 @@ function syncTaskCycleEndTimeUI() {
     if (firstDayEl) firstDayEl.value = String(state.firstDayOfWeek ?? 0);
     const compactEl = qs("settingsCompactMode");
     if (compactEl) compactEl.checked = !!state.compactMode;
+    const pageDescEl = qs("settingsShowPageDescriptions");
+    if (pageDescEl) pageDescEl.checked = state.showPageDescriptions !== false;
     const defaultTabEl = qs("settingsDefaultTab");
     if (defaultTabEl) defaultTabEl.value = state.defaultTab || "about";
     const countdownEl = qs("settingsShowResetCountdown");
@@ -5431,6 +5540,8 @@ function syncTaskCycleEndTimeUI() {
 
     function activateSettingsSection(section) {
       if (!section) return;
+      const navItem = document.querySelector('.settings-nav-item[data-settings-section="' + section + '"]');
+      if (navItem && navItem.hidden) section = "appearance";
       document.querySelectorAll(".settings-nav-item[data-settings-section]").forEach((b) => {
         const on = b.getAttribute("data-settings-section") === section;
         b.classList.toggle("active", on);
@@ -5545,6 +5656,12 @@ function syncTaskCycleEndTimeUI() {
       save();
       // display-only: active tab + chrome
       renderActiveTab();
+    });
+    const pageDescEl = qs("settingsShowPageDescriptions");
+    if (pageDescEl) pageDescEl.addEventListener("change", () => {
+      state.showPageDescriptions = pageDescEl.checked;
+      applyShowPageDescriptions();
+      save();
     });
     const defaultTabEl = qs("settingsDefaultTab");
     if (defaultTabEl) defaultTabEl.addEventListener("change", () => {
@@ -5668,24 +5785,13 @@ function syncTaskCycleEndTimeUI() {
       });
     }
 
+    const openSaveFileBtn = qs("settingsOpenSaveFileBtn");
+    if (openSaveFileBtn) openSaveFileBtn.addEventListener("click", () => requestLocalSaveAction("file"));
+    const detectSaveFileBtn = qs("settingsDetectSaveFileBtn");
+    if (detectSaveFileBtn) detectSaveFileBtn.addEventListener("click", () => requestLocalSaveAction("reveal"));
+
     const exportBtn = qs("settingsExportBtn");
-    if (exportBtn) exportBtn.addEventListener("click", () => {
-      // Ensure debounced edits are flushed, then export the in-memory full payload (includes images).
-      if (typeof flushPendingSave === "function") flushPendingSave();
-      save({ immediate: true });
-      const raw = JSON.stringify(buildSavePayload());
-      if (!raw || raw === "{}") {
-        alert("Nothing to export yet — local save is empty.");
-        return;
-      }
-      const payload = JSON.stringify({ [STORAGE_KEY]: raw }, null, 2);
-      const blob = new Blob([payload], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "gacha-tracker-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-      a.click();
-      URL.revokeObjectURL(a.href);
-    });
+    if (exportBtn) exportBtn.addEventListener("click", () => exportFullBackup());
     const exportMdBtn = qs("settingsExportSummaryMdBtn");
     if (exportMdBtn) exportMdBtn.addEventListener("click", () => {
       const md = buildExportSummaryMarkdown({ days: 90 });

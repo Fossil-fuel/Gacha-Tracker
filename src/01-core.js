@@ -168,9 +168,47 @@
   }
 
   /** Resolve a preset's default icon path (relative asset URL), or null. */
+  function isAutoTestOnlySave(payload) {
+    const games = payload && payload.games;
+    if (!Array.isArray(games) || games.length !== 1) return false;
+    const game = games[0];
+    return !!(game && game.name === "Test" && String(game.id || "").indexOf("test_") === 0);
+  }
+
+  function presetIdForExistingGame(game) {
+    const g = game || {};
+    if (g.presetId && PRESET_OFFICIAL_PFP_IDS[g.presetId]) return g.presetId;
+    if (g.iconStockId) {
+      const fromStock = Object.keys(PRESET_OFFICIAL_PFP_IDS).find((id) => PRESET_OFFICIAL_PFP_IDS[id] === g.iconStockId);
+      if (fromStock) return fromStock;
+    }
+    const name = String(g.name || "").trim().toLowerCase();
+    if (name && typeof GAME_PRESETS !== "undefined" && Array.isArray(GAME_PRESETS)) {
+      const hit = GAME_PRESETS.find((p) => {
+        const presetName = String((p && p.name) || "").trim().toLowerCase();
+        return presetName && (name === presetName || name.indexOf(presetName) === 0);
+      });
+      if (hit && hit.id) return hit.id;
+    }
+    return g.presetId || "";
+  }
+
+  function ensurePresetGameIcons() {
+    (state.games || []).forEach((g) => {
+      if (!g || (g.iconImage && String(g.iconImage).trim())) return;
+      const iconPath = resolvePresetIconPath({
+        presetId: presetIdForExistingGame(g),
+        iconStockId: g.iconStockId,
+      });
+      if (!iconPath) return;
+      g.iconImage = iconPath;
+      if (!g.iconShape) g.iconShape = "rounded";
+    });
+  }
+
   function resolvePresetIconPath(presetOrOpts) {
     const o = presetOrOpts || {};
-    const stockId = o.iconStockId || PRESET_OFFICIAL_PFP_IDS[o.id || o.presetId] || null;
+    const stockId = o.iconStockId || PRESET_OFFICIAL_PFP_IDS[o.presetId] || PRESET_OFFICIAL_PFP_IDS[o.id] || null;
     const asset = getStockPfpAssetById(stockId);
     return asset && asset.path ? asset.path : null;
   }
@@ -660,6 +698,9 @@
         payload: o.legacyPayload,
       });
     }
+    if (o.diskPayload && !(isAutoTestOnlySave(o.diskPayload) && (o.idbPayload || o.legacyPayload))) {
+      candidates.push({ source: "disk", payload: o.diskPayload });
+    }
     if (o.slimPayload) candidates.push({ source: "slim", payload: o.slimPayload });
     if (!candidates.length) {
       return { source: "none", payload: null, hollow: false, writeIdb: false, refuseHollowSeed: false };
@@ -932,7 +973,9 @@
     timeFormat: "12h", // "12h" | "24h"
     firstDayOfWeek: 0, // 0 = Sunday, 1 = Monday
     compactMode: false,
+    showPageDescriptions: true,
     defaultTab: "about",
+    welcomed: false,
     showResetCountdown: true,
     confirmBeforeDelete: true,
     textSize: "medium", // "small" | "medium" | "large"
@@ -1306,6 +1349,7 @@
           state.games.forEach((g) => {
             if (!g.server || !["america", "asia", "europe"].includes(g.server)) g.server = "america";
           });
+          ensurePresetGameIcons();
         }
         if (parsed.dailiesCompleted) {
           state.dailiesCompleted = parsed.dailiesCompleted;
@@ -1426,7 +1470,9 @@
         if (["12h", "24h"].includes(parsed.timeFormat)) state.timeFormat = parsed.timeFormat;
         if (parsed.firstDayOfWeek === 0 || parsed.firstDayOfWeek === 1) state.firstDayOfWeek = parsed.firstDayOfWeek;
         if (typeof parsed.compactMode === "boolean") state.compactMode = parsed.compactMode;
+        if (typeof parsed.showPageDescriptions === "boolean") state.showPageDescriptions = parsed.showPageDescriptions;
         if (["about", "home", "dailies", "weeklies", "endgame", "attendance", "extracurricular", "data", "games"].includes(parsed.defaultTab)) state.defaultTab = parsed.defaultTab;
+        if (typeof parsed.welcomed === "boolean") state.welcomed = parsed.welcomed;
         if (typeof parsed.showResetCountdown === "boolean") state.showResetCountdown = parsed.showResetCountdown;
         if (typeof parsed.confirmBeforeDelete === "boolean") state.confirmBeforeDelete = parsed.confirmBeforeDelete;
         if (["small", "medium", "large"].includes(parsed.textSize)) state.textSize = parsed.textSize;
@@ -1502,6 +1548,13 @@
     applyTheme();
     applyTextSize();
     applyCompactMode();
+    applyShowPageDescriptions();
+  }
+
+  function applyShowPageDescriptions() {
+    const root = document.documentElement;
+    if (!root) return;
+    root.setAttribute("data-hide-page-descriptions", state.showPageDescriptions === false ? "true" : "false");
   }
 
   function getDefaultResetHour() {
@@ -1622,7 +1675,9 @@
       timeFormat: state.timeFormat,
       firstDayOfWeek: state.firstDayOfWeek,
       compactMode: state.compactMode,
+      showPageDescriptions: state.showPageDescriptions !== false,
       defaultTab: state.defaultTab,
+      welcomed: state.welcomed === true,
       showResetCountdown: state.showResetCountdown,
       confirmBeforeDelete: state.confirmBeforeDelete,
       textSize: state.textSize,
@@ -1670,6 +1725,29 @@
     try {
       localStorage.setItem(STORAGE_META_KEY, JSON.stringify(meta || {}));
     } catch (_) {}
+  }
+
+  function rememberFullExport() {
+    const meta = readStorageMeta();
+    meta.lastFullExportAt = new Date().toISOString();
+    writeStorageMeta(meta);
+  }
+
+  function getLastFullExportAt() {
+    const meta = readStorageMeta();
+    return meta && typeof meta.lastFullExportAt === "string" ? meta.lastFullExportAt : "";
+  }
+
+  function formatFullExportStamp(iso) {
+    if (!iso) return "No full export yet";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "No full export yet";
+    return date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function imagesLiveOnlyInBrowser() {
+    if (countUserImageLibraryBlobs(state.userImageLibrary) <= 0) return false;
+    return !(diskSaveAvailable && storageBackend === "disk");
   }
 
   function openTrackerIdb() {
@@ -1855,7 +1933,79 @@
       });
   }
 
+  let diskSaveAvailable = false;
+  let diskSavePath = "";
+
+  function isLocalHubHost() {
+    try {
+      if (typeof location === "undefined" || !location) return false;
+      const host = String(location.hostname || "");
+      return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function probeDiskSave() {
+    if (!isLocalHubHost() || typeof fetch !== "function") return Promise.resolve({ available: false });
+    return fetch("/api/disk-save")
+      .then(function (res) {
+        if (!res.ok) return { available: false };
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data || data.ok === false && data.json == null && !data.path) return { available: false };
+        if (!data || data.ok !== true) return { available: false };
+        diskSavePath = data.path || "";
+        try { window.__diskSavePath = diskSavePath; } catch (_) {}
+        return {
+          available: true,
+          path: diskSavePath,
+          payload: parseStorageJson(data.json),
+        };
+      })
+      .catch(function () {
+        return { available: false };
+      });
+  }
+
+  function persistDiskFull(jsonStr) {
+    try {
+      if (isAutoTestOnlySave(JSON.parse(String(jsonStr || "null")))) return Promise.resolve();
+    } catch (_) {}
+    return fetch("/api/disk-save", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: String(jsonStr || ""),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok || !data || data.ok === false) {
+            throw new Error((data && data.error) || "Disk save failed");
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        diskSaveAvailable = true;
+        storageBackend = "disk";
+        idbWriteBlocked = false;
+        if (data && data.path) {
+          diskSavePath = data.path;
+          try { window.__diskSavePath = diskSavePath; } catch (_) {}
+        }
+        lastSavedAtMs = Date.now();
+        updateLastSavedIndicator(false);
+        try {
+          rememberImageBlobCount(JSON.parse(String(jsonStr || "null")));
+        } catch (_) {}
+        try { maybeWriteDailySlimBackup(false); } catch (_) {}
+      });
+  }
+
   function persistLocalFull(jsonStr) {
+    // Local hub / desktop app: the save file on disk is the source of truth.
+    if (diskSaveAvailable) return persistDiskFull(jsonStr);
     // Always retry IndexedDB when it has worked before (or is current backend) so a
     // prior quota failure can heal after the user frees space.
     const shouldTryIdb = idbAvailable || storageBackend === "idb";
@@ -1978,10 +2128,18 @@
       slimParsed = parseStorageJson(localStorage.getItem(STORAGE_SLIM_KEY));
     } catch (_) {}
 
+    let diskParsed = null;
+    try {
+      const disk = await probeDiskSave();
+      diskSaveAvailable = !!(disk && disk.available);
+      diskParsed = disk && disk.payload ? disk.payload : null;
+    } catch (_) {}
+
     const bootChoice = chooseBootSavePayload({
       idbPayload: idbParsed,
       legacyPayload: legacyParsed,
       slimPayload: slimParsed,
+      diskPayload: diskParsed,
       priorMeta: priorMeta,
     });
     parsed = bootChoice.payload;
@@ -1991,7 +2149,7 @@
     // If we picked a fresher tally snapshot that happened to carry fewer image bytes,
     // fold blobs back in from whichever candidate still has them.
     try {
-      const richLib = richestImageLibraryAmong([idbParsed, legacyParsed, slimParsed].filter(Boolean));
+      const richLib = richestImageLibraryAmong([idbParsed, legacyParsed, slimParsed, diskParsed].filter(Boolean));
       if (richLib && countUserImageLibraryBlobs(richLib) > countUserImageLibraryBlobs(state.userImageLibrary)) {
         state.userImageLibrary = mergeLoadedUserImageLibrary(state.userImageLibrary, richLib);
       }
@@ -2016,6 +2174,27 @@
       try {
         window.__onLoadedWithoutImages({ source: "idb" });
       } catch (_) {}
+    }
+
+    if (diskSaveAvailable) {
+      storageBackend = "disk";
+      if (!parsed || source === "none") {
+        // Fresh window: do not create a disk file until there is a real save to copy.
+        return;
+      }
+      if (hollow && source !== "idb" && source !== "disk") {
+        enterImageLessRecovery(
+          source,
+          "Loaded from a no-image backup after storage pressure — import a full Export or sign in to restore My Images"
+        );
+        return;
+      }
+      try {
+        await persistDiskFull(JSON.stringify(buildSavePayload()));
+      } catch (_) {
+        updateLastSavedIndicator(true);
+      }
+      return;
     }
 
     storageBackend = "idb";
@@ -2321,6 +2500,10 @@
       return;
     }
     el.classList.remove("sidebar-last-saved-error");
+    if (storageBackend === "disk") {
+      el.textContent = "Saved on this PC " + (typeof formatTime === "function" ? formatTime(new Date(lastSavedAtMs || Date.now())) : "");
+      return;
+    }
     if (idbWriteBlocked) {
       el.textContent = "Saved to local backup (IndexedDB full)";
       el.classList.add("sidebar-last-saved-error");

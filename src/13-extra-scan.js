@@ -178,7 +178,7 @@
     if (!urls.length) {
       openExtraScanModal(
         game.name || "Update scan",
-        extraScanStatusNode("Add at least one Game8 page under Games → Data."),
+        extraScanStatusNode("Add at least one page under Games → Data."),
         [extraScanCloseButton()]
       );
       return;
@@ -202,7 +202,7 @@
     } catch (err) {
       const msg = err && err.message ? err.message : "Scan failed";
       const hint = /failed to fetch|networkerror/i.test(msg)
-        ? " Scan updates only works on a local hub. Install Node.js 18 or newer (npm is included; Python is not required), download this project from GitHub, and run npm run dev. Then open http://127.0.0.1:4000. The public site cannot read Game8."
+        ? " Scan updates works in the Windows application and on a local hub. It is not available on the public site."
         : "";
       openExtraScanModal(
         (game.name || "Game") + " — scan failed",
@@ -346,7 +346,9 @@
     const wrap = document.createElement("div");
     const intro = document.createElement("p");
     intro.className = "extra-scan-status";
-    intro.textContent = "Local hub only. The public site cannot read Game8. Pick a game. The scan only reads that game’s pages and only adds tasks you check.";
+    intro.textContent = extraScanRunsHere()
+      ? "Pick a game. The scan reads that game’s pages and only adds tasks you check."
+      : "Scan updates is not available on the public site. It works in the Windows application and on a local hub. Pick a game. The scan only adds tasks you check.";
     wrap.appendChild(intro);
     if (!games.length) {
       wrap.appendChild(extraScanStatusNode("Add a game first."));
@@ -366,6 +368,23 @@
     });
     wrap.appendChild(list);
     openExtraScanModal("Scan updates", wrap, [extraScanCloseButton()]);
+  }
+
+  function extraScanRunsHere() {
+    return typeof isLocalHubHost === "function" && isLocalHubHost();
+  }
+
+  function describeExtraScanButton(btn, note) {
+    if (extraScanRunsHere()) {
+      btn.title = "Reads the pages you set and lets you choose new extracurricular tasks to add.";
+      if (note) note.hidden = true;
+      return;
+    }
+    btn.title = "Scan updates is not available on the public site. It works in the Windows application and on a local hub.";
+    if (note) {
+      note.hidden = false;
+      note.textContent = "Windows app or local hub";
+    }
   }
 
   function appendExtraScanCurrencySettings(content, game) {
@@ -390,7 +409,7 @@
     toggle.setAttribute("aria-label", "Auto task queue");
     const desc = document.createElement("span");
     desc.className = "endgame-currency-desc";
-    desc.textContent = "Manual scan only, and only on a local hub. The public site cannot read Game8. On arms the update-ended reminder and lets Scan updates create new extracurricular tasks.";
+    desc.textContent = "Manual scan. It works in the Windows application and on a local hub. It is not available on the public site. On arms the update-ended reminder and lets Scan updates create new extracurricular tasks.";
     inner.appendChild(toggle);
     inner.appendChild(desc);
     row.appendChild(inner);
@@ -412,7 +431,7 @@
         line.className = "extra-scan-url-row";
         const input = document.createElement("input");
         input.type = "url";
-        input.placeholder = "https://game8.co/games/…";
+        input.placeholder = "https://…";
         input.value = url;
         input.setAttribute("aria-label", "Scan page " + (index + 1));
         input.addEventListener("change", () => {

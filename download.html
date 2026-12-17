@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="purple">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Downloads — Gacha Tracker</title>
+  <meta name="description" content="Windows downloads for Gacha Tracker, with the changes included in each version." />
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="download-page">
+    <header class="download-top">
+      <a class="download-back" href="index.html">← Gacha Tracker</a>
+      <h1>Downloads</h1>
+      <p class="download-lead">Windows application versions. Each card lists what that download includes. The website in the browser is separate. The application keeps its save on that PC.</p>
+      <p class="download-note">No Node.js install is required. Windows may show a SmartScreen warning because the file is not signed. Choose More info, then Run anyway.</p>
+      <p class="download-note">On iPhone, open this site in Safari and choose Share, then Add to Home Screen.</p>
+    </header>
+    <div id="downloadList" class="download-list">
+      <p class="download-note">Loading versions…</p>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var list = document.getElementById("downloadList");
+
+      function versionParts(value) {
+        return String(value || "").split(".").map(function (n) { return parseInt(n, 10) || 0; });
+      }
+
+      function compareDesc(a, b) {
+        var pa = versionParts(a.version);
+        var pb = versionParts(b.version);
+        var len = Math.max(pa.length, pb.length);
+        for (var i = 0; i < len; i++) {
+          var diff = (pb[i] || 0) - (pa[i] || 0);
+          if (diff) return diff;
+        }
+        return 0;
+      }
+
+      function formatDate(iso) {
+        var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+        if (!match) return iso || "";
+        var date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+        return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+      }
+
+      function localFileHref(entry) {
+        if (!entry || !entry.file) return Promise.resolve("");
+        var href = "dist/" + encodeURIComponent(entry.file);
+        return fetch(href, { method: "HEAD" }).then(function (res) {
+          return res.ok ? href : "";
+        }).catch(function () { return ""; });
+      }
+
+      function render(data) {
+        var versions = (data && data.versions ? data.versions.slice() : []).filter(function (entry) {
+          return entry && entry.version;
+        });
+        versions.sort(compareDesc);
+        list.textContent = "";
+        if (!versions.length) {
+          var empty = document.createElement("p");
+          empty.className = "download-note";
+          empty.textContent = "No downloads are listed yet.";
+          list.appendChild(empty);
+          return;
+        }
+        var latest = data.latest || versions[0].version;
+        versions.forEach(function (entry) {
+          var card = document.createElement("article");
+          card.className = "download-card";
+          var head = document.createElement("div");
+          head.className = "download-card-head";
+          var title = document.createElement("h2");
+          title.textContent = "Version " + entry.version;
+          head.appendChild(title);
+          if (entry.version === latest) {
+            var badge = document.createElement("span");
+            badge.className = "download-latest";
+            badge.textContent = "Latest";
+            head.appendChild(badge);
+          }
+          card.appendChild(head);
+          var meta = document.createElement("p");
+          meta.className = "download-meta";
+          var bits = [];
+          if (entry.date) bits.push(formatDate(entry.date));
+          if (entry.file) bits.push(entry.file);
+          if (entry.size) bits.push(entry.size);
+          meta.textContent = bits.join(" · ");
+          card.appendChild(meta);
+          var notes = document.createElement("ul");
+          notes.className = "download-notes";
+          (entry.notes || []).forEach(function (line) {
+            var item = document.createElement("li");
+            item.textContent = line;
+            notes.appendChild(item);
+          });
+          card.appendChild(notes);
+          if (entry.downloadUrl || entry.file) {
+            var link = document.createElement("a");
+            link.className = "btn btn-add";
+            link.textContent = "Download " + entry.version;
+            link.href = entry.downloadUrl || "#";
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            card.appendChild(link);
+            if (entry.version === latest) {
+              localFileHref(entry).then(function (href) {
+                if (href) link.href = href;
+              });
+            }
+          }
+          list.appendChild(card);
+        });
+      }
+
+      fetch("releases.json")
+        .then(function (res) {
+          if (!res.ok) throw new Error("missing");
+          return res.json();
+        })
+        .then(render)
+        .catch(function () {
+          list.textContent = "";
+          var fail = document.createElement("p");
+          fail.className = "download-note";
+          fail.textContent = "The version list could not be loaded.";
+          list.appendChild(fail);
+        });
+    })();
+  </script>
+</body>
+</html>

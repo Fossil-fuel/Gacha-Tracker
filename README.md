@@ -1,9 +1,14 @@
 # Gacha-Tracker
+
+<p align="center">
+  <img src="assets/icon.png" alt="Gacha Tracker icon" width="128" />
+</p>
+
 A manual tracker for gacha games, built to help you manage daily, weekly, and endgame tasks across multiple titles, track attendance/history, and estimate currency and pulls.
 
 **Website:** [Gacha Tracker](https://fossil-fuel.github.io/Gacha-Tracker/)
 
-**Scan updates** (Extracurricular → Scan updates, and the same button on a game’s Extracurricular tab) only works on a local hub. The public site cannot read Game8 from your browser. Everything else on the public site works as usual.
+**Scan updates** (Extracurricular → Scan updates, and the same button on a game’s Extracurricular tab) works in the Windows application and on a local hub. The public site does not include Scan updates. Everything else on the public site works as usual.
 
 See [docs/CORE_LOGIC.md](docs/CORE_LOGIC.md) for the product/logic contract (what the site is for and which core functions must stay correct). See [docs/TASK_FLOW.md](docs/TASK_FLOW.md) for attempt/completion flow details.
 

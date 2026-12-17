@@ -129,6 +129,41 @@
     });
   }
 
+  function compareAppVersions(a, b) {
+    const pa = String(a || "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "").split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da > db) return 1;
+      if (da < db) return -1;
+    }
+    return 0;
+  }
+
+  function checkAppUpdate() {
+    let inDesktopApp = false;
+    try {
+      inDesktopApp = typeof navigator !== "undefined" && /Electron/i.test(String(navigator.userAgent || ""));
+    } catch (_) {}
+    if (!inDesktopApp || typeof fetch !== "function") return;
+    Promise.all([
+      fetch("/releases.json").then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch("/api/app-release").then((res) => (res.ok ? res.json() : null)).catch(() => null),
+    ]).then((pair) => {
+      const local = pair[0];
+      const remote = pair[1];
+      if (!local || !remote || remote.ok === false || !remote.latest || !local.latest) return;
+      if (compareAppVersions(remote.latest, local.latest) <= 0) return;
+      const bar = document.getElementById("appUpdateBar");
+      const text = document.getElementById("appUpdateText");
+      if (!bar || !text) return;
+      text.textContent = "Windows app " + remote.latest + " is available.";
+      bar.hidden = false;
+    }).catch(() => {});
+  }
+
   function startApp() {
     if (typeof window.initFirebaseAuth === "function") window.initFirebaseAuth();
     processResets();
@@ -137,6 +172,7 @@
     }
     setDateLabels();
     initTabs();
+    initAboutContinue();
     initTaskModal();
     initManualResetModal();
     initManualCompletionModal();
@@ -205,6 +241,7 @@
 
     // Cold start: active tab + chrome only. Full renderAll stays for import/repair/cloud/dev skips.
     renderActiveTab();
+    checkAppUpdate();
     if (typeof checkManualResetExpiries === "function") checkManualResetExpiries();
 
     // Opt-in live probe surface for localhost regression (URL: ?liveProbe=1).

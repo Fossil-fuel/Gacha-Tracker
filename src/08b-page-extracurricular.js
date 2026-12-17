@@ -378,10 +378,10 @@
       scanBtn.type = "button";
       scanBtn.className = "btn btn-ghost";
       scanBtn.textContent = "Scan updates";
-      scanBtn.title = "Only works on a local hub. The public site cannot read Game8.";
       const scanNote = document.createElement("span");
       scanNote.className = "extra-scan-local-note";
-      scanNote.textContent = "Local hub only";
+      scanNote.textContent = "Windows app or local hub";
+      if (typeof describeExtraScanButton === "function") describeExtraScanButton(scanBtn, scanNote);
       scanBtn.addEventListener("click", () => {
         if (typeof openExtraScanGamePicker === "function") openExtraScanGamePicker();
       });

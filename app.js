@@ -301,9 +301,47 @@
   }
 
   /** Resolve a preset's default icon path (relative asset URL), or null. */
+  function isAutoTestOnlySave(payload) {
+    const games = payload && payload.games;
+    if (!Array.isArray(games) || games.length !== 1) return false;
+    const game = games[0];
+    return !!(game && game.name === "Test" && String(game.id || "").indexOf("test_") === 0);
+  }
+
+  function presetIdForExistingGame(game) {
+    const g = game || {};
+    if (g.presetId && PRESET_OFFICIAL_PFP_IDS[g.presetId]) return g.presetId;
+    if (g.iconStockId) {
+      const fromStock = Object.keys(PRESET_OFFICIAL_PFP_IDS).find((id) => PRESET_OFFICIAL_PFP_IDS[id] === g.iconStockId);
+      if (fromStock) return fromStock;
+    }
+    const name = String(g.name || "").trim().toLowerCase();
+    if (name && typeof GAME_PRESETS !== "undefined" && Array.isArray(GAME_PRESETS)) {
+      const hit = GAME_PRESETS.find((p) => {
+        const presetName = String((p && p.name) || "").trim().toLowerCase();
+        return presetName && (name === presetName || name.indexOf(presetName) === 0);
+      });
+      if (hit && hit.id) return hit.id;
+    }
+    return g.presetId || "";
+  }
+
+  function ensurePresetGameIcons() {
+    (state.games || []).forEach((g) => {
+      if (!g || (g.iconImage && String(g.iconImage).trim())) return;
+      const iconPath = resolvePresetIconPath({
+        presetId: presetIdForExistingGame(g),
+        iconStockId: g.iconStockId,
+      });
+      if (!iconPath) return;
+      g.iconImage = iconPath;
+      if (!g.iconShape) g.iconShape = "rounded";
+    });
+  }
+
   function resolvePresetIconPath(presetOrOpts) {
     const o = presetOrOpts || {};
-    const stockId = o.iconStockId || PRESET_OFFICIAL_PFP_IDS[o.id || o.presetId] || null;
+    const stockId = o.iconStockId || PRESET_OFFICIAL_PFP_IDS[o.presetId] || PRESET_OFFICIAL_PFP_IDS[o.id] || null;
     const asset = getStockPfpAssetById(stockId);
     return asset && asset.path ? asset.path : null;
   }
@@ -793,6 +831,9 @@
         payload: o.legacyPayload,
       });
     }
+    if (o.diskPayload && !(isAutoTestOnlySave(o.diskPayload) && (o.idbPayload || o.legacyPayload))) {
+      candidates.push({ source: "disk", payload: o.diskPayload });
+    }
     if (o.slimPayload) candidates.push({ source: "slim", payload: o.slimPayload });
     if (!candidates.length) {
       return { source: "none", payload: null, hollow: false, writeIdb: false, refuseHollowSeed: false };
@@ -1065,7 +1106,9 @@
     timeFormat: "12h", // "12h" | "24h"
     firstDayOfWeek: 0, // 0 = Sunday, 1 = Monday
     compactMode: false,
+    showPageDescriptions: true,
     defaultTab: "about",
+    welcomed: false,
     showResetCountdown: true,
     confirmBeforeDelete: true,
     textSize: "medium", // "small" | "medium" | "large"
@@ -1439,6 +1482,7 @@
           state.games.forEach((g) => {
             if (!g.server || !["america", "asia", "europe"].includes(g.server)) g.server = "america";
           });
+          ensurePresetGameIcons();
         }
         if (parsed.dailiesCompleted) {
           state.dailiesCompleted = parsed.dailiesCompleted;
@@ -1559,7 +1603,9 @@
         if (["12h", "24h"].includes(parsed.timeFormat)) state.timeFormat = parsed.timeFormat;
         if (parsed.firstDayOfWeek === 0 || parsed.firstDayOfWeek === 1) state.firstDayOfWeek = parsed.firstDayOfWeek;
         if (typeof parsed.compactMode === "boolean") state.compactMode = parsed.compactMode;
+        if (typeof parsed.showPageDescriptions === "boolean") state.showPageDescriptions = parsed.showPageDescriptions;
         if (["about", "home", "dailies", "weeklies", "endgame", "attendance", "extracurricular", "data", "games"].includes(parsed.defaultTab)) state.defaultTab = parsed.defaultTab;
+        if (typeof parsed.welcomed === "boolean") state.welcomed = parsed.welcomed;
         if (typeof parsed.showResetCountdown === "boolean") state.showResetCountdown = parsed.showResetCountdown;
         if (typeof parsed.confirmBeforeDelete === "boolean") state.confirmBeforeDelete = parsed.confirmBeforeDelete;
         if (["small", "medium", "large"].includes(parsed.textSize)) state.textSize = parsed.textSize;
@@ -1635,6 +1681,13 @@
     applyTheme();
     applyTextSize();
     applyCompactMode();
+    applyShowPageDescriptions();
+  }
+
+  function applyShowPageDescriptions() {
+    const root = document.documentElement;
+    if (!root) return;
+    root.setAttribute("data-hide-page-descriptions", state.showPageDescriptions === false ? "true" : "false");
   }
 
   function getDefaultResetHour() {
@@ -1755,7 +1808,9 @@
       timeFormat: state.timeFormat,
       firstDayOfWeek: state.firstDayOfWeek,
       compactMode: state.compactMode,
+      showPageDescriptions: state.showPageDescriptions !== false,
       defaultTab: state.defaultTab,
+      welcomed: state.welcomed === true,
       showResetCountdown: state.showResetCountdown,
       confirmBeforeDelete: state.confirmBeforeDelete,
       textSize: state.textSize,
@@ -1803,6 +1858,29 @@
     try {
       localStorage.setItem(STORAGE_META_KEY, JSON.stringify(meta || {}));
     } catch (_) {}
+  }
+
+  function rememberFullExport() {
+    const meta = readStorageMeta();
+    meta.lastFullExportAt = new Date().toISOString();
+    writeStorageMeta(meta);
+  }
+
+  function getLastFullExportAt() {
+    const meta = readStorageMeta();
+    return meta && typeof meta.lastFullExportAt === "string" ? meta.lastFullExportAt : "";
+  }
+
+  function formatFullExportStamp(iso) {
+    if (!iso) return "No full export yet";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "No full export yet";
+    return date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function imagesLiveOnlyInBrowser() {
+    if (countUserImageLibraryBlobs(state.userImageLibrary) <= 0) return false;
+    return !(diskSaveAvailable && storageBackend === "disk");
   }
 
   function openTrackerIdb() {
@@ -1988,7 +2066,79 @@
       });
   }
 
+  let diskSaveAvailable = false;
+  let diskSavePath = "";
+
+  function isLocalHubHost() {
+    try {
+      if (typeof location === "undefined" || !location) return false;
+      const host = String(location.hostname || "");
+      return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function probeDiskSave() {
+    if (!isLocalHubHost() || typeof fetch !== "function") return Promise.resolve({ available: false });
+    return fetch("/api/disk-save")
+      .then(function (res) {
+        if (!res.ok) return { available: false };
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data || data.ok === false && data.json == null && !data.path) return { available: false };
+        if (!data || data.ok !== true) return { available: false };
+        diskSavePath = data.path || "";
+        try { window.__diskSavePath = diskSavePath; } catch (_) {}
+        return {
+          available: true,
+          path: diskSavePath,
+          payload: parseStorageJson(data.json),
+        };
+      })
+      .catch(function () {
+        return { available: false };
+      });
+  }
+
+  function persistDiskFull(jsonStr) {
+    try {
+      if (isAutoTestOnlySave(JSON.parse(String(jsonStr || "null")))) return Promise.resolve();
+    } catch (_) {}
+    return fetch("/api/disk-save", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: String(jsonStr || ""),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok || !data || data.ok === false) {
+            throw new Error((data && data.error) || "Disk save failed");
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        diskSaveAvailable = true;
+        storageBackend = "disk";
+        idbWriteBlocked = false;
+        if (data && data.path) {
+          diskSavePath = data.path;
+          try { window.__diskSavePath = diskSavePath; } catch (_) {}
+        }
+        lastSavedAtMs = Date.now();
+        updateLastSavedIndicator(false);
+        try {
+          rememberImageBlobCount(JSON.parse(String(jsonStr || "null")));
+        } catch (_) {}
+        try { maybeWriteDailySlimBackup(false); } catch (_) {}
+      });
+  }
+
   function persistLocalFull(jsonStr) {
+    // Local hub / desktop app: the save file on disk is the source of truth.
+    if (diskSaveAvailable) return persistDiskFull(jsonStr);
     // Always retry IndexedDB when it has worked before (or is current backend) so a
     // prior quota failure can heal after the user frees space.
     const shouldTryIdb = idbAvailable || storageBackend === "idb";
@@ -2111,10 +2261,18 @@
       slimParsed = parseStorageJson(localStorage.getItem(STORAGE_SLIM_KEY));
     } catch (_) {}
 
+    let diskParsed = null;
+    try {
+      const disk = await probeDiskSave();
+      diskSaveAvailable = !!(disk && disk.available);
+      diskParsed = disk && disk.payload ? disk.payload : null;
+    } catch (_) {}
+
     const bootChoice = chooseBootSavePayload({
       idbPayload: idbParsed,
       legacyPayload: legacyParsed,
       slimPayload: slimParsed,
+      diskPayload: diskParsed,
       priorMeta: priorMeta,
     });
     parsed = bootChoice.payload;
@@ -2124,7 +2282,7 @@
     // If we picked a fresher tally snapshot that happened to carry fewer image bytes,
     // fold blobs back in from whichever candidate still has them.
     try {
-      const richLib = richestImageLibraryAmong([idbParsed, legacyParsed, slimParsed].filter(Boolean));
+      const richLib = richestImageLibraryAmong([idbParsed, legacyParsed, slimParsed, diskParsed].filter(Boolean));
       if (richLib && countUserImageLibraryBlobs(richLib) > countUserImageLibraryBlobs(state.userImageLibrary)) {
         state.userImageLibrary = mergeLoadedUserImageLibrary(state.userImageLibrary, richLib);
       }
@@ -2149,6 +2307,27 @@
       try {
         window.__onLoadedWithoutImages({ source: "idb" });
       } catch (_) {}
+    }
+
+    if (diskSaveAvailable) {
+      storageBackend = "disk";
+      if (!parsed || source === "none") {
+        // Fresh window: do not create a disk file until there is a real save to copy.
+        return;
+      }
+      if (hollow && source !== "idb" && source !== "disk") {
+        enterImageLessRecovery(
+          source,
+          "Loaded from a no-image backup after storage pressure — import a full Export or sign in to restore My Images"
+        );
+        return;
+      }
+      try {
+        await persistDiskFull(JSON.stringify(buildSavePayload()));
+      } catch (_) {
+        updateLastSavedIndicator(true);
+      }
+      return;
     }
 
     storageBackend = "idb";
@@ -2454,6 +2633,10 @@
       return;
     }
     el.classList.remove("sidebar-last-saved-error");
+    if (storageBackend === "disk") {
+      el.textContent = "Saved on this PC " + (typeof formatTime === "function" ? formatTime(new Date(lastSavedAtMs || Date.now())) : "");
+      return;
+    }
     if (idbWriteBlocked) {
       el.textContent = "Saved to local backup (IndexedDB full)";
       el.classList.add("sidebar-last-saved-error");
@@ -15153,12 +15336,14 @@ function syncTaskCycleEndTimeUI() {
     const warnEl = qs("settingsStorageWarning") || card.querySelector("#settingsStorageWarning");
     const surfaces = info.surfaces || {};
     if (surfacesEl) {
-      surfacesEl.textContent = [
+      const bits = [
         (surfaces.indexedDB && surfaces.indexedDB.label) || "IndexedDB",
         (surfaces.localStorage && surfaces.localStorage.label) || "localStorage",
         (surfaces.firebase && surfaces.firebase.label) || "Firebase",
-      ].join(" · ");
+      ];
+      surfacesEl.textContent = bits.join(" · ");
     }
+    refreshLocalSaveFileStatus();
 
     const browserQuota = info.quota;
     const usage = info.usage;
@@ -15264,6 +15449,8 @@ function syncTaskCycleEndTimeUI() {
       unavailable: fbUnavailable,
     });
 
+    paintLastExportLabel();
+
     if (detailEl) {
       const bits = [];
       if (info.supported && info.usage != null) {
@@ -15273,6 +15460,109 @@ function syncTaskCycleEndTimeUI() {
       if (info.quotaNote) bits.push(info.quotaNote);
       detailEl.textContent = bits.join(" · ");
     }
+  }
+
+  function paintLocalSaveFile(info) {
+    const pathEl = qs("settingsLocalFilePath");
+    const statusEl = qs("settingsLocalFileStatus");
+    const openBtn = qs("settingsOpenSaveFileBtn");
+    const detectBtn = qs("settingsDetectSaveFileBtn");
+    const local = typeof isLocalHubHost === "function" && isLocalHubHost();
+    if (openBtn) openBtn.disabled = !local;
+    if (detectBtn) detectBtn.disabled = !local;
+    if (!local) {
+      if (pathEl) pathEl.textContent = "Browser only";
+      if (statusEl) statusEl.textContent = "The public site keeps data in the browser. The Windows app keeps a save file on the PC.";
+      return;
+    }
+    const filePath = (info && info.path) || (typeof window.__diskSavePath === "string" ? window.__diskSavePath : "");
+    if (pathEl) pathEl.textContent = filePath || "Looking for the save file…";
+    if (!statusEl) return;
+    if (!info) {
+      statusEl.textContent = "Detect checks this PC and shows the save file.";
+      return;
+    }
+    if (info.exists) {
+      const size = typeof formatStorageBytes === "function" ? formatStorageBytes(Number(info.bytes) || 0) : (Number(info.bytes) || 0) + " B";
+      const lead = info.opened === "file" ? "Opened the save file" : info.opened === "reveal" ? "Showing the save file" : "Found";
+      statusEl.textContent = lead + " · " + size;
+    } else if (info.opened === "reveal") {
+      statusEl.textContent = "No save file yet. Opened the folder where it will be saved.";
+    } else if (info.error) {
+      statusEl.textContent = info.error;
+    } else {
+      statusEl.textContent = "No save file yet. It is created when this PC has a real save.";
+    }
+  }
+
+  function refreshLocalSaveFileStatus() {
+    if (typeof isLocalHubHost !== "function" || !isLocalHubHost() || typeof fetch !== "function") {
+      paintLocalSaveFile(null);
+      return Promise.resolve();
+    }
+    return fetch("/api/disk-save-status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.path) {
+          try { window.__diskSavePath = data.path; } catch (_) {}
+        }
+        paintLocalSaveFile(data);
+      })
+      .catch(() => {
+        paintLocalSaveFile({ path: window.__diskSavePath || "", error: "Could not check the save file." });
+      });
+  }
+
+  function requestLocalSaveAction(target) {
+    const statusEl = qs("settingsLocalFileStatus");
+    if (typeof isLocalHubHost !== "function" || !isLocalHubHost()) {
+      paintLocalSaveFile(null);
+      return Promise.resolve();
+    }
+    return fetch("/api/disk-save-open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: target }),
+    })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data: data || {} })))
+      .then((result) => {
+        const data = result.data;
+        if (data && data.path) {
+          try { window.__diskSavePath = data.path; } catch (_) {}
+        }
+        paintLocalSaveFile(data);
+        if (!result.ok && statusEl && data && data.error) statusEl.textContent = data.error;
+      })
+      .catch(() => {
+        if (statusEl) statusEl.textContent = "Could not open the save file.";
+      });
+  }
+
+  function paintLastExportLabel() {
+    const el = qs("settingsLastExport");
+    if (!el || typeof formatFullExportStamp !== "function") return;
+    const when = typeof getLastFullExportAt === "function" ? getLastFullExportAt() : "";
+    el.textContent = "Last full export: " + formatFullExportStamp(when);
+  }
+
+  function exportFullBackup() {
+    if (typeof flushPendingSave === "function") flushPendingSave();
+    save({ immediate: true });
+    const raw = JSON.stringify(buildSavePayload());
+    if (!raw || raw === "{}") {
+      alert("Nothing to export yet — local save is empty.");
+      return;
+    }
+    const payload = JSON.stringify({ [STORAGE_KEY]: raw }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "gacha-tracker-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    if (typeof rememberFullExport === "function") rememberFullExport();
+    paintLastExportLabel();
+    if (state.tab === "home" && typeof renderActiveTab === "function") renderActiveTab();
   }
 
   function refreshSettingsStorageUsage() {
@@ -15760,6 +16050,8 @@ function syncTaskCycleEndTimeUI() {
     if (firstDayEl) firstDayEl.value = String(state.firstDayOfWeek ?? 0);
     const compactEl = qs("settingsCompactMode");
     if (compactEl) compactEl.checked = !!state.compactMode;
+    const pageDescEl = qs("settingsShowPageDescriptions");
+    if (pageDescEl) pageDescEl.checked = state.showPageDescriptions !== false;
     const defaultTabEl = qs("settingsDefaultTab");
     if (defaultTabEl) defaultTabEl.value = state.defaultTab || "about";
     const countdownEl = qs("settingsShowResetCountdown");
@@ -16060,6 +16352,8 @@ function syncTaskCycleEndTimeUI() {
 
     function activateSettingsSection(section) {
       if (!section) return;
+      const navItem = document.querySelector('.settings-nav-item[data-settings-section="' + section + '"]');
+      if (navItem && navItem.hidden) section = "appearance";
       document.querySelectorAll(".settings-nav-item[data-settings-section]").forEach((b) => {
         const on = b.getAttribute("data-settings-section") === section;
         b.classList.toggle("active", on);
@@ -16174,6 +16468,12 @@ function syncTaskCycleEndTimeUI() {
       save();
       // display-only: active tab + chrome
       renderActiveTab();
+    });
+    const pageDescEl = qs("settingsShowPageDescriptions");
+    if (pageDescEl) pageDescEl.addEventListener("change", () => {
+      state.showPageDescriptions = pageDescEl.checked;
+      applyShowPageDescriptions();
+      save();
     });
     const defaultTabEl = qs("settingsDefaultTab");
     if (defaultTabEl) defaultTabEl.addEventListener("change", () => {
@@ -16297,24 +16597,13 @@ function syncTaskCycleEndTimeUI() {
       });
     }
 
+    const openSaveFileBtn = qs("settingsOpenSaveFileBtn");
+    if (openSaveFileBtn) openSaveFileBtn.addEventListener("click", () => requestLocalSaveAction("file"));
+    const detectSaveFileBtn = qs("settingsDetectSaveFileBtn");
+    if (detectSaveFileBtn) detectSaveFileBtn.addEventListener("click", () => requestLocalSaveAction("reveal"));
+
     const exportBtn = qs("settingsExportBtn");
-    if (exportBtn) exportBtn.addEventListener("click", () => {
-      // Ensure debounced edits are flushed, then export the in-memory full payload (includes images).
-      if (typeof flushPendingSave === "function") flushPendingSave();
-      save({ immediate: true });
-      const raw = JSON.stringify(buildSavePayload());
-      if (!raw || raw === "{}") {
-        alert("Nothing to export yet — local save is empty.");
-        return;
-      }
-      const payload = JSON.stringify({ [STORAGE_KEY]: raw }, null, 2);
-      const blob = new Blob([payload], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "gacha-tracker-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-      a.click();
-      URL.revokeObjectURL(a.href);
-    });
+    if (exportBtn) exportBtn.addEventListener("click", () => exportFullBackup());
     const exportMdBtn = qs("settingsExportSummaryMdBtn");
     if (exportMdBtn) exportMdBtn.addEventListener("click", () => {
       const md = buildExportSummaryMarkdown({ days: 90 });
@@ -20118,6 +20407,15 @@ function syncTaskCycleEndTimeUI() {
 
   let lastDstSidebarUpdateMs = 0;
 
+  function isDesktopApp() {
+    try {
+      const ua = String(navigator.userAgent || "");
+      return /Electron/i.test(ua) && /Gacha Tracker/i.test(ua);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function updateSidebarTime() {
     const now = getSimulatedNow();
     const tz = getAppTimezone();
@@ -20149,8 +20447,11 @@ function syncTaskCycleEndTimeUI() {
         countdownEl.textContent = "Next reset in " + formatRemainingMs(ms);
       }
     }
+    const desktopApp = isDesktopApp();
     const dstDatesEl = document.getElementById("sidebarDstDates");
-    if (dstDatesEl) {
+    if (dstDatesEl && desktopApp) dstDatesEl.hidden = true;
+    if (dstDatesEl && !desktopApp) {
+      dstDatesEl.hidden = false;
       const nowMs = now.getTime();
       if (nowMs - lastDstSidebarUpdateMs >= 60000) {
         lastDstSidebarUpdateMs = nowMs;
@@ -20171,7 +20472,8 @@ function syncTaskCycleEndTimeUI() {
       }
     }
     const resetCompareEl = document.getElementById("sidebarResetCompare");
-    if (resetCompareEl) {
+    if (resetCompareEl && desktopApp) resetCompareEl.hidden = true;
+    if (resetCompareEl && !desktopApp) {
       const nextWith = getNextResetDateWithDST(now);
       const nextWithout = getNextResetDateStandard(now);
       const partsWith = getDatePartsInTimezone(nextWith, tz);
@@ -20184,12 +20486,16 @@ function syncTaskCycleEndTimeUI() {
       resetCompareEl.style.display = "";
     }
     const hintEl = document.getElementById("sidebarHint");
-    if (hintEl) {
+    if (hintEl && desktopApp) hintEl.hidden = true;
+    if (hintEl && !desktopApp) {
+      hintEl.hidden = false;
       const next = getNextResetDate(now);
       const displayParts = getDatePartsInTimezone(next, tz);
       const displayTzLabel = getTimezoneLabelForId(tz);
       const recTzLabel = getTimezoneLabelForId(recTz);
-      hintEl.textContent = "Dailies reset at " + formatTimeOnly(displayParts.hour, displayParts.minute) + " (" + displayTzLabel + "). Dates/calendar use " + recTzLabel + ". Data saved in this browser.";
+      const onDisk = typeof diskSaveAvailable !== "undefined" && diskSaveAvailable && storageBackend === "disk";
+      hintEl.textContent = "Dailies reset at " + formatTimeOnly(displayParts.hour, displayParts.minute) + " (" + displayTzLabel + "). Dates/calendar use " + recTzLabel + "."
+        + (onDisk ? " Full save is the file on this PC." : " Data saved in this browser.");
     }
   }
 
@@ -20197,7 +20503,20 @@ function syncTaskCycleEndTimeUI() {
     updateSidebarTime();
   }
 
+  let renderedTabName = "";
+
+  function continueFromAbout() {
+    if (!state.welcomed) {
+      state.welcomed = true;
+      if ((state.defaultTab || "about") === "about") state.defaultTab = "home";
+      save();
+    }
+    state.tab = "home";
+    renderActiveTab();
+  }
+
   function renderTabs() {
+    const leavingAbout = renderedTabName === "about" && state.tab !== "about";
     const current = document.getElementById("breadcrumbCurrent");
     const tabNames = { about: "About", home: "Home", dailies: "Dailies", weeklies: "Weeklies", endgame: "Endgame", attendance: "Attendance", extracurricular: "Extracurricular", data: "Data", games: "Games" };
     let label = tabNames[state.tab] || state.tab;
@@ -20229,6 +20548,22 @@ function syncTaskCycleEndTimeUI() {
       const name = id.replace("panel-", "");
       panel.classList.toggle("active", name === state.tab);
       panel.hidden = name !== state.tab;
+    });
+    renderedTabName = state.tab;
+    if (!leavingAbout) return;
+    const card = document.querySelector(".content-card");
+    if (card) {
+      card.classList.remove("panel-enter");
+      void card.offsetWidth;
+      card.classList.add("panel-enter");
+    }
+    const scroller = document.scrollingElement;
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  function initAboutContinue() {
+    document.querySelectorAll(".about-continue-btn").forEach((btn) => {
+      btn.addEventListener("click", continueFromAbout);
     });
   }
 
@@ -23954,10 +24289,10 @@ function syncTaskCycleEndTimeUI() {
       scanBtn.type = "button";
       scanBtn.className = "btn btn-ghost";
       scanBtn.textContent = "Scan updates";
-      scanBtn.title = "Only works on a local hub. The public site cannot read Game8.";
       const scanNote = document.createElement("span");
       scanNote.className = "extra-scan-local-note";
-      scanNote.textContent = "Local hub only";
+      scanNote.textContent = "Windows app or local hub";
+      if (typeof describeExtraScanButton === "function") describeExtraScanButton(scanBtn, scanNote);
       scanBtn.addEventListener("click", () => {
         if (typeof openExtraScanGamePicker === "function") openExtraScanGamePicker();
       });
@@ -24996,6 +25331,43 @@ function syncTaskCycleEndTimeUI() {
     ].join("|");
   }
 
+  function renderDataGameSwitcher(container, currentId) {
+    const games = getAllGames();
+    if (!games.length) return;
+    const row = document.createElement("div");
+    row.className = "data-game-switcher";
+    const label = document.createElement("label");
+    label.htmlFor = "dataGameSelect";
+    label.textContent = "Game";
+    const select = document.createElement("select");
+    select.id = "dataGameSelect";
+    select.className = "data-game-select";
+    if (!currentId) {
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Choose a game";
+      select.appendChild(placeholder);
+    }
+    games.forEach((g) => {
+      const option = document.createElement("option");
+      option.value = g.id;
+      option.textContent = g.name || "Game";
+      if (g.id === currentId) option.selected = true;
+      select.appendChild(option);
+    });
+    select.addEventListener("change", () => {
+      const nextId = select.value;
+      if (!nextId || nextId === state.dataSelectedGameId) return;
+      state.dataSelectedGameId = nextId;
+      state.gamesSelectedId = nextId;
+      lastDataViewKey = "";
+      renderActiveTab();
+    });
+    row.appendChild(label);
+    row.appendChild(select);
+    container.appendChild(row);
+  }
+
   function renderData() {
     const container = document.getElementById("dataContainer");
     if (!container) return;
@@ -25004,10 +25376,23 @@ function syncTaskCycleEndTimeUI() {
     lastDataViewKey = viewKey;
     const game = getGame(state.dataSelectedGameId);
     if (!game) {
-      container.innerHTML = "<p class=\"empty-state\">Select a game from the Data list in the sidebar to view its data.</p>";
+      container.innerHTML = "";
+      if (getAllGames().length) {
+        renderDataGameSwitcher(container, "");
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "Choose a game above to view its data.";
+        container.appendChild(empty);
+      } else {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "Add a game to view its data.";
+        container.appendChild(empty);
+      }
       return;
     }
     container.innerHTML = "";
+    renderDataGameSwitcher(container, game.id);
     const gameTitle = document.createElement("h3");
     gameTitle.className = "data-game-title";
     gameTitle.textContent = game.name;
@@ -26174,10 +26559,10 @@ function syncTaskCycleEndTimeUI() {
       scanExtraBtn.type = "button";
       scanExtraBtn.className = "btn btn-ghost";
       scanExtraBtn.textContent = "Scan updates";
-      scanExtraBtn.title = "Only works on a local hub. The public site cannot read Game8.";
       const scanExtraNote = document.createElement("span");
       scanExtraNote.className = "extra-scan-local-note";
-      scanExtraNote.textContent = "Local hub only";
+      scanExtraNote.textContent = "Windows app or local hub";
+      if (typeof describeExtraScanButton === "function") describeExtraScanButton(scanExtraBtn, scanExtraNote);
       scanExtraBtn.addEventListener("click", () => {
         if (typeof openExtraScanForGame === "function") openExtraScanForGame(selected.id);
       });
@@ -26425,8 +26810,13 @@ function syncTaskCycleEndTimeUI() {
     const container = document.getElementById("homeContainer");
     if (!container) return;
     container.innerHTML = "";
+    renderBackupReminder(container);
     if (typeof renderExtraScanReminders === "function") renderExtraScanReminders(container);
     const games = getAllGames();
+    if (!games.length) {
+      renderHomeFirstGame(container);
+      return;
+    }
     const todayStr = getDateStr();
     const now = getSimulatedNow();
     const dDone = games.filter((g) => g.dailies && (state.completionByDate[getDailyPeriodDateStr(g, now)] || {}).dailies?.includes(g.id)).length;
@@ -26581,6 +26971,7 @@ function syncTaskCycleEndTimeUI() {
         });
         requestAnimationFrame(() => {
           syncHomeDailyCardSizes(grid);
+          markChecklistScrollFade(grid.closest(".home-dwe-checklist-scroll"));
           grid.querySelectorAll("img").forEach((img) => {
             if (img.complete) return;
             img.addEventListener("load", () => syncHomeDailyCardSizes(grid), { once: true });
@@ -26595,6 +26986,7 @@ function syncTaskCycleEndTimeUI() {
               document.querySelectorAll(".home-dwe-checklist-scroll .task-grid[data-type=\"dailies\"]").forEach((g) => {
                 syncHomeDailyCardSizes(g);
               });
+              document.querySelectorAll(".home-dwe-checklist-scroll").forEach((scroll) => markChecklistScrollFade(scroll));
             }, 100);
           });
         }
@@ -26625,6 +27017,7 @@ function syncTaskCycleEndTimeUI() {
       }
       scroll.appendChild(grid);
       section.appendChild(scroll);
+      markChecklistScrollFade(scroll);
       return section;
     }
 
@@ -26648,6 +27041,98 @@ function syncTaskCycleEndTimeUI() {
     checklistWrap.appendChild(renderChecklistGrid(weekliesItems, "Weeklies", "weeklies"));
     checklistWrap.appendChild(renderChecklistGrid(endgameItems, "Endgame", "endgame"));
     container.appendChild(checklistWrap);
+  }
+
+  function markChecklistScrollFade(scroll) {
+    if (!scroll) return;
+    const apply = () => {
+      const more = scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 12;
+      scroll.classList.toggle("can-scroll-more", more);
+    };
+    apply();
+    if (!scroll.dataset.fadeBound) {
+      scroll.dataset.fadeBound = "1";
+      scroll.addEventListener("scroll", apply, { passive: true });
+    }
+    requestAnimationFrame(apply);
+  }
+
+  function renderHomeFirstGame(container) {
+    const panel = document.createElement("section");
+    panel.className = "home-first-game";
+    const title = document.createElement("h3");
+    title.className = "home-first-game-title";
+    title.textContent = "Pick a game to start";
+    panel.appendChild(title);
+    const note = document.createElement("p");
+    note.className = "home-first-game-note";
+    note.textContent = "Choose a preset and its daily, weekly, and endgame tasks are ready to check off.";
+    panel.appendChild(note);
+    const list = document.createElement("div");
+    list.className = "home-first-game-list";
+    const presets = typeof GAME_PRESETS !== "undefined" && Array.isArray(GAME_PRESETS) ? GAME_PRESETS : [];
+    const server = state.primaryServer && ["america", "asia", "europe"].indexOf(state.primaryServer) !== -1
+      ? state.primaryServer
+      : "america";
+    presets.forEach((preset) => {
+      if (!preset || !preset.id) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "home-first-game-btn";
+      const iconPath = typeof resolvePresetIconPath === "function"
+        ? resolvePresetIconPath({ id: preset.id, presetId: preset.id, iconStockId: preset.iconStockId })
+        : "";
+      if (iconPath) {
+        const img = document.createElement("img");
+        img.className = "home-first-game-icon";
+        img.alt = "";
+        img.draggable = false;
+        img.src = typeof resolveStockBannerUrl === "function" ? resolveStockBannerUrl(iconPath) : iconPath;
+        btn.appendChild(img);
+      }
+      const label = document.createElement("span");
+      label.textContent = preset.name || preset.id;
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        addGame(preset.name || "New game", { ...preset, presetId: preset.id, server: server });
+      });
+      list.appendChild(btn);
+    });
+    const custom = document.createElement("button");
+    custom.type = "button";
+    custom.className = "home-first-game-btn home-first-game-custom";
+    custom.textContent = "Custom game";
+    custom.addEventListener("click", () => {
+      if (typeof openGameModal === "function") openGameModal();
+    });
+    list.appendChild(custom);
+    panel.appendChild(list);
+    container.appendChild(panel);
+  }
+
+  function renderBackupReminder(container) {
+    const when = typeof getLastFullExportAt === "function" ? getLastFullExportAt() : "";
+    const stamp = typeof formatFullExportStamp === "function" ? formatFullExportStamp(when) : (when || "No full export yet");
+    const warn = typeof imagesLiveOnlyInBrowser === "function" && imagesLiveOnlyInBrowser();
+    const bar = document.createElement("div");
+    bar.className = warn ? "backup-reminder backup-reminder-warn" : "backup-reminder";
+    const text = document.createElement("p");
+    text.className = "backup-reminder-text";
+    text.textContent = warn
+      ? "My Images are only in this browser. Export a full backup so they are not lost if the browser clears storage. Last full export: " + stamp + "."
+      : "Last full export: " + stamp + ".";
+    bar.appendChild(text);
+    if (warn) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-add btn-sm";
+      btn.textContent = "Export data";
+      btn.addEventListener("click", () => {
+        if (typeof exportFullBackup === "function") exportFullBackup();
+      });
+      bar.appendChild(btn);
+    }
+    container.appendChild(bar);
   }
 
 
@@ -26831,7 +27316,7 @@ function syncTaskCycleEndTimeUI() {
     if (!urls.length) {
       openExtraScanModal(
         game.name || "Update scan",
-        extraScanStatusNode("Add at least one Game8 page under Games → Data."),
+        extraScanStatusNode("Add at least one page under Games → Data."),
         [extraScanCloseButton()]
       );
       return;
@@ -26855,7 +27340,7 @@ function syncTaskCycleEndTimeUI() {
     } catch (err) {
       const msg = err && err.message ? err.message : "Scan failed";
       const hint = /failed to fetch|networkerror/i.test(msg)
-        ? " Scan updates only works on a local hub. Install Node.js 18 or newer (npm is included; Python is not required), download this project from GitHub, and run npm run dev. Then open http://127.0.0.1:4000. The public site cannot read Game8."
+        ? " Scan updates works in the Windows application and on a local hub. It is not available on the public site."
         : "";
       openExtraScanModal(
         (game.name || "Game") + " — scan failed",
@@ -26999,7 +27484,9 @@ function syncTaskCycleEndTimeUI() {
     const wrap = document.createElement("div");
     const intro = document.createElement("p");
     intro.className = "extra-scan-status";
-    intro.textContent = "Local hub only. The public site cannot read Game8. Pick a game. The scan only reads that game’s pages and only adds tasks you check.";
+    intro.textContent = extraScanRunsHere()
+      ? "Pick a game. The scan reads that game’s pages and only adds tasks you check."
+      : "Scan updates is not available on the public site. It works in the Windows application and on a local hub. Pick a game. The scan only adds tasks you check.";
     wrap.appendChild(intro);
     if (!games.length) {
       wrap.appendChild(extraScanStatusNode("Add a game first."));
@@ -27019,6 +27506,23 @@ function syncTaskCycleEndTimeUI() {
     });
     wrap.appendChild(list);
     openExtraScanModal("Scan updates", wrap, [extraScanCloseButton()]);
+  }
+
+  function extraScanRunsHere() {
+    return typeof isLocalHubHost === "function" && isLocalHubHost();
+  }
+
+  function describeExtraScanButton(btn, note) {
+    if (extraScanRunsHere()) {
+      btn.title = "Reads the pages you set and lets you choose new extracurricular tasks to add.";
+      if (note) note.hidden = true;
+      return;
+    }
+    btn.title = "Scan updates is not available on the public site. It works in the Windows application and on a local hub.";
+    if (note) {
+      note.hidden = false;
+      note.textContent = "Windows app or local hub";
+    }
   }
 
   function appendExtraScanCurrencySettings(content, game) {
@@ -27043,7 +27547,7 @@ function syncTaskCycleEndTimeUI() {
     toggle.setAttribute("aria-label", "Auto task queue");
     const desc = document.createElement("span");
     desc.className = "endgame-currency-desc";
-    desc.textContent = "Manual scan only, and only on a local hub. The public site cannot read Game8. On arms the update-ended reminder and lets Scan updates create new extracurricular tasks.";
+    desc.textContent = "Manual scan. It works in the Windows application and on a local hub. It is not available on the public site. On arms the update-ended reminder and lets Scan updates create new extracurricular tasks.";
     inner.appendChild(toggle);
     inner.appendChild(desc);
     row.appendChild(inner);
@@ -27065,7 +27569,7 @@ function syncTaskCycleEndTimeUI() {
         line.className = "extra-scan-url-row";
         const input = document.createElement("input");
         input.type = "url";
-        input.placeholder = "https://game8.co/games/…";
+        input.placeholder = "https://…";
         input.value = url;
         input.setAttribute("aria-label", "Scan page " + (index + 1));
         input.addEventListener("change", () => {
@@ -27257,6 +27761,41 @@ function syncTaskCycleEndTimeUI() {
     });
   }
 
+  function compareAppVersions(a, b) {
+    const pa = String(a || "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "").split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da > db) return 1;
+      if (da < db) return -1;
+    }
+    return 0;
+  }
+
+  function checkAppUpdate() {
+    let inDesktopApp = false;
+    try {
+      inDesktopApp = typeof navigator !== "undefined" && /Electron/i.test(String(navigator.userAgent || ""));
+    } catch (_) {}
+    if (!inDesktopApp || typeof fetch !== "function") return;
+    Promise.all([
+      fetch("/releases.json").then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch("/api/app-release").then((res) => (res.ok ? res.json() : null)).catch(() => null),
+    ]).then((pair) => {
+      const local = pair[0];
+      const remote = pair[1];
+      if (!local || !remote || remote.ok === false || !remote.latest || !local.latest) return;
+      if (compareAppVersions(remote.latest, local.latest) <= 0) return;
+      const bar = document.getElementById("appUpdateBar");
+      const text = document.getElementById("appUpdateText");
+      if (!bar || !text) return;
+      text.textContent = "Windows app " + remote.latest + " is available.";
+      bar.hidden = false;
+    }).catch(() => {});
+  }
+
   function startApp() {
     if (typeof window.initFirebaseAuth === "function") window.initFirebaseAuth();
     processResets();
@@ -27265,6 +27804,7 @@ function syncTaskCycleEndTimeUI() {
     }
     setDateLabels();
     initTabs();
+    initAboutContinue();
     initTaskModal();
     initManualResetModal();
     initManualCompletionModal();
@@ -27333,6 +27873,7 @@ function syncTaskCycleEndTimeUI() {
 
     // Cold start: active tab + chrome only. Full renderAll stays for import/repair/cloud/dev skips.
     renderActiveTab();
+    checkAppUpdate();
     if (typeof checkManualResetExpiries === "function") checkManualResetExpiries();
 
     // Opt-in live probe surface for localhost regression (URL: ?liveProbe=1).
@@ -27605,7 +28146,7 @@ function syncTaskCycleEndTimeUI() {
 
     sidebar.addEventListener("click", function (e) {
       if (!isMobile()) return;
-      const target = e.target.closest(".tab, .sidebar-data-item, .sidebar-game-item, .sidebar-brand, #aboutNavTitle, #sidebarSettingsBtn");
+      const target = e.target.closest(".tab, .sidebar-data-item, .sidebar-game-item, .sidebar-brand, .sidebar-external-link, #aboutNavTitle, #sidebarSettingsBtn");
       if (target) closeSidebar();
     });
     navListenersAttached = true;

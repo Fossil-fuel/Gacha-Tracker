@@ -39,6 +39,15 @@
 
   let lastDstSidebarUpdateMs = 0;
 
+  function isDesktopApp() {
+    try {
+      const ua = String(navigator.userAgent || "");
+      return /Electron/i.test(ua) && /Gacha Tracker/i.test(ua);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function updateSidebarTime() {
     const now = getSimulatedNow();
     const tz = getAppTimezone();
@@ -70,8 +79,11 @@
         countdownEl.textContent = "Next reset in " + formatRemainingMs(ms);
       }
     }
+    const desktopApp = isDesktopApp();
     const dstDatesEl = document.getElementById("sidebarDstDates");
-    if (dstDatesEl) {
+    if (dstDatesEl && desktopApp) dstDatesEl.hidden = true;
+    if (dstDatesEl && !desktopApp) {
+      dstDatesEl.hidden = false;
       const nowMs = now.getTime();
       if (nowMs - lastDstSidebarUpdateMs >= 60000) {
         lastDstSidebarUpdateMs = nowMs;
@@ -92,7 +104,8 @@
       }
     }
     const resetCompareEl = document.getElementById("sidebarResetCompare");
-    if (resetCompareEl) {
+    if (resetCompareEl && desktopApp) resetCompareEl.hidden = true;
+    if (resetCompareEl && !desktopApp) {
       const nextWith = getNextResetDateWithDST(now);
       const nextWithout = getNextResetDateStandard(now);
       const partsWith = getDatePartsInTimezone(nextWith, tz);
@@ -105,12 +118,16 @@
       resetCompareEl.style.display = "";
     }
     const hintEl = document.getElementById("sidebarHint");
-    if (hintEl) {
+    if (hintEl && desktopApp) hintEl.hidden = true;
+    if (hintEl && !desktopApp) {
+      hintEl.hidden = false;
       const next = getNextResetDate(now);
       const displayParts = getDatePartsInTimezone(next, tz);
       const displayTzLabel = getTimezoneLabelForId(tz);
       const recTzLabel = getTimezoneLabelForId(recTz);
-      hintEl.textContent = "Dailies reset at " + formatTimeOnly(displayParts.hour, displayParts.minute) + " (" + displayTzLabel + "). Dates/calendar use " + recTzLabel + ". Data saved in this browser.";
+      const onDisk = typeof diskSaveAvailable !== "undefined" && diskSaveAvailable && storageBackend === "disk";
+      hintEl.textContent = "Dailies reset at " + formatTimeOnly(displayParts.hour, displayParts.minute) + " (" + displayTzLabel + "). Dates/calendar use " + recTzLabel + "."
+        + (onDisk ? " Full save is the file on this PC." : " Data saved in this browser.");
     }
   }
 
@@ -118,7 +135,20 @@
     updateSidebarTime();
   }
 
+  let renderedTabName = "";
+
+  function continueFromAbout() {
+    if (!state.welcomed) {
+      state.welcomed = true;
+      if ((state.defaultTab || "about") === "about") state.defaultTab = "home";
+      save();
+    }
+    state.tab = "home";
+    renderActiveTab();
+  }
+
   function renderTabs() {
+    const leavingAbout = renderedTabName === "about" && state.tab !== "about";
     const current = document.getElementById("breadcrumbCurrent");
     const tabNames = { about: "About", home: "Home", dailies: "Dailies", weeklies: "Weeklies", endgame: "Endgame", attendance: "Attendance", extracurricular: "Extracurricular", data: "Data", games: "Games" };
     let label = tabNames[state.tab] || state.tab;
@@ -150,6 +180,22 @@
       const name = id.replace("panel-", "");
       panel.classList.toggle("active", name === state.tab);
       panel.hidden = name !== state.tab;
+    });
+    renderedTabName = state.tab;
+    if (!leavingAbout) return;
+    const card = document.querySelector(".content-card");
+    if (card) {
+      card.classList.remove("panel-enter");
+      void card.offsetWidth;
+      card.classList.add("panel-enter");
+    }
+    const scroller = document.scrollingElement;
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  function initAboutContinue() {
+    document.querySelectorAll(".about-continue-btn").forEach((btn) => {
+      btn.addEventListener("click", continueFromAbout);
     });
   }
 

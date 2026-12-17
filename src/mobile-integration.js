@@ -125,7 +125,7 @@
 
     sidebar.addEventListener("click", function (e) {
       if (!isMobile()) return;
-      const target = e.target.closest(".tab, .sidebar-data-item, .sidebar-game-item, .sidebar-brand, #aboutNavTitle, #sidebarSettingsBtn");
+      const target = e.target.closest(".tab, .sidebar-data-item, .sidebar-game-item, .sidebar-brand, .sidebar-external-link, #aboutNavTitle, #sidebarSettingsBtn");
       if (target) closeSidebar();
     });
     navListenersAttached = true;

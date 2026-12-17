@@ -1,0 +1,12 @@
+Gacha Tracker
+
+Short description
+A manual checklist for gacha dailies, weeklies, and endgame. Your tracker stays on your device.
+
+Full description
+Gacha Tracker keeps daily, weekly, and endgame tasks in one checklist, with attendance history and a simple currency tally. It does not sign in to a game.
+
+On the website, the tracker stays in the browser. The Windows application keeps it in a folder on that PC. A full export is a file you can keep, including My Images.
+
+Privacy
+See privacy.html. The application stores the checklist on the device. It does not ask for a game login.
