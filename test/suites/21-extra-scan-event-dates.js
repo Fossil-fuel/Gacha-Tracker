@@ -217,6 +217,26 @@ module.exports = {
       assert.ok(!merged.tasks.some((t) => /Help out during the music/i.test(t.label)), "description cell skipped");
     }));
 
+    checks.push(check("ZZZ event table: keep titles, drop description blurbs", () => {
+      const html = [
+        "<div class='p-archiveContent__main'>",
+        "<p>Version 3.4 is now live!</p>",
+        "<th colspan=2>ZZZ 3.4 Events</th>",
+        "<td>Opening Act: Enter the Knight</td>",
+        "<td>Surprises Are on the Way</td>",
+        "<td>Make a two-person teams to complete the relay battles!</td>",
+        "<td>Proxies can join the Check-In Event to earn Polychrome rewards!</td>",
+        "<td>Speak Your Mind Tea Party!</td>",
+        "</div>",
+      ].join("");
+      const parsed = scan.parseGame8Html(html);
+      const titles = parsed.events.map((e) => e.title);
+      assert.ok(titles.indexOf("Opening Act: Enter the Knight") >= 0, "title kept");
+      assert.ok(titles.indexOf("Speak Your Mind Tea Party!") >= 0, "title with bang kept");
+      assert.ok(titles.indexOf("Make a two-person teams to complete the relay battles!") < 0, "relay blurb dropped");
+      assert.ok(titles.indexOf("Proxies can join the Check-In Event to earn Polychrome rewards!") < 0, "check-in blurb dropped");
+    }));
+
     checks.push(check("Latest+next version: next-patch story is proposed unchecked", () => {
       const pages = [
         [

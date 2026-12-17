@@ -299,7 +299,8 @@ module.exports = {
       "import must not call load() after save"
     );
     assert.ok(
-      /settingsExportBtn[\s\S]*?JSON\.stringify\(buildSavePayload\(\)\)/.test(modals),
+      /function exportFullBackup\(\)[\s\S]*?JSON\.stringify\(buildSavePayload\(\)\)/.test(modals) &&
+        /settingsExportBtn[\s\S]*?exportFullBackup\(\)/.test(modals),
       "export uses full buildSavePayload() (images included)"
     );
     assert.ok(

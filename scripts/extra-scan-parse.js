@@ -20,7 +20,7 @@ const MONTHS = {
   december: 12, dec: 12,
 };
 
-const SKIP_EVENT = /gift of odyssey|planar fissure|garden of plenty|aptitude showcase|redeem code|web event|sign-?in|login event|beginner event|authority level|protocol reconnection|operator progression|headhunting/i;
+const SKIP_EVENT = /gift of odyssey|planar fissure|garden of plenty|aptitude showcase|redeem code|web event|sign-?in|check-?in|login event|beginner event|authority level|protocol reconnection|operator progression|headhunting/i;
 
 function decodeEntities(s) {
   return String(s || "")
@@ -158,7 +158,9 @@ function headingIsTask(text, kind) {
   if (/^\d{1,2}\/\d{1,2}\/\d{4}(\s*[-–]\s*\d{1,2}\/\d{1,2}\/\d{4})?$/.test(text)) return false;
   if (/^version\s+\d+\.\d+/i.test(text) && /mission|quest|event|character|banner|map|relic/i.test(text)) return false;
   if (/(quests?|missions?)$/i.test(text) && !/[-–:]|\bmain\b|\bchapter\b|\boperator\b/i.test(text)) return false;
-  if (kind === "event" && /^(go to|help |help out|participate|continue to|play |raise |visit the)\b/i.test(text)) return false;
+  if (kind === "event" && /^(go to|help |help out|participate|continue to|play |raise |visit the|make |form |create |proxies |players |agents |you can|join the)\b/i.test(text)) return false;
+  // Description cells next to event titles ("Proxies can join…", "…to earn rewards").
+  if (kind === "event" && /\b(can join|to earn|to complete|rewards!?|polychrome rewards)\b/i.test(text)) return false;
   if (kind === "event" && text.split(" ").length > 12) return false;
   if (kind === "story" && /^(new )?(missions?|quests?|stories)$/i.test(text)) return false;
   if (kind === "event" && /events?$|schedule|calendar|summary/i.test(text)) return false;

@@ -16,7 +16,7 @@ const TABS = [
   { id: "weeklies", panel: "panel-weeklies", render: "renderWeeklies", sidebarTab: true },
   { id: "endgame", panel: "panel-endgame", render: "renderEndgame", sidebarTab: true },
   { id: "attendance", panel: "panel-attendance", render: "renderAttendance", sidebarTab: true },
-  { id: "data", panel: "panel-data", render: "renderData", sidebarTab: false },
+  { id: "data", panel: "panel-data", render: "renderData", sidebarTab: true },
   { id: "games", panel: "panel-games", render: "renderGames", sidebarTab: false },
   { id: "about", panel: "panel-about", render: null, sidebarTab: false },
 ];
