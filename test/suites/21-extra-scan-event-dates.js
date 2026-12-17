@@ -237,6 +237,18 @@ module.exports = {
       assert.ok(titles.indexOf("Proxies can join the Check-In Event to earn Polychrome rewards!") < 0, "check-in blurb dropped");
     }));
 
+    checks.push(check("Blurb filter is game-agnostic (HSR / WuWa style copy)", () => {
+      assert.equal(scan.looksLikeEventBlurb("Trailblazers can join the event to earn Stellar Jade rewards!"), true);
+      assert.equal(scan.looksLikeEventBlurb("Rovers can complete stages during the limited event window."), true);
+      assert.equal(scan.looksLikeEventBlurb("Help out during the music event with Pom-Pom and clear stages for a successful Bangboo party!"), true);
+      assert.equal(scan.looksLikeEventBlurb("Complete the daily objectives to claim rewards"), true);
+      assert.equal(scan.looksLikeEventBlurb("Garden of Plenty"), false);
+      assert.equal(scan.looksLikeEventBlurb("Planar Fissure"), false);
+      assert.equal(scan.looksLikeEventBlurb("Gift of Odyssey"), false);
+      assert.equal(scan.headingIsTask("Garden of Plenty", "event"), true, "real titles stay tasks; hide list is per-user");
+      assert.equal(scan.headingIsTask("Trailblazers can join the event to earn Stellar Jade rewards!", "event"), false);
+    }));
+
     checks.push(check("Latest+next version: next-patch story is proposed unchecked", () => {
       const pages = [
         [

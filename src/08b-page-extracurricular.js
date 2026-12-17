@@ -468,13 +468,12 @@
     const isTBD = endTBDInput && endTBDInput.checked;
     const endStr = endInput && endInput.value ? endInput.value.trim() : "";
     if (isTBD || !endStr) {
-      input.value = "";
-      input.placeholder = "e.g. 6d 7hr";
+      setTimeRemainingInputDisplay(input, 0);
       return;
     }
     const m = endStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!m) {
-      input.value = "";
+      setTimeRemainingInputDisplay(input, 0);
       return;
     }
     const timeStr = (endTimeInput && endTimeInput.value) ? endTimeInput.value.trim() : "23:59";
@@ -485,7 +484,7 @@
     const endMoment = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), h, min, sec);
     const now = getSimulatedNow();
     const ms = endMoment.getTime() - now.getTime();
-    input.value = ms > 0 ? formatRemainingMs(ms) : "Not Available";
+    setTimeRemainingInputDisplay(input, ms);
   }
 
   function applyExtracurricularTimeRemainingFromInput() {
@@ -494,6 +493,7 @@
     const endTimeInput = document.getElementById("extracurricularTaskEndTime");
     const endTBDInput = document.getElementById("extracurricularTaskEndDateTBD");
     if (!input || !endInput) return;
+    clearTimeRemainingUnavailableValue(input);
     const remainingMs = parseTimeRemainingToMs(input.value.trim());
     if (remainingMs == null || remainingMs <= 0) return;
     const now = getSimulatedNow();
@@ -509,12 +509,13 @@
     }
     const endRow = document.querySelector(".extracurricular-end-date-row");
     if (endRow) endRow.style.display = "";
-    input.value = formatRemainingMs(remainingMs);
+    setTimeRemainingInputDisplay(input, remainingMs);
   }
 
   function initExtracurricularTimeRemainingInput() {
     const input = document.getElementById("extracurricularTimeRemainingInput");
     if (!input) return;
+    wireTimeRemainingInputEditing(input);
     input.addEventListener("blur", applyExtracurricularTimeRemainingFromInput);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {

@@ -2886,8 +2886,11 @@
     return e * (u === "day" ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000);
   }
 
+  const TIME_REMAINING_UNAVAILABLE = "Not Available";
+  const TIME_REMAINING_PLACEHOLDER = "e.g. 6d 7hr";
+
   function formatRemainingMs(ms) {
-    if (!Number.isFinite(ms) || ms <= 0) return "Not Available";
+    if (!Number.isFinite(ms) || ms <= 0) return TIME_REMAINING_UNAVAILABLE;
     const totalMin = Math.max(1, Math.ceil(ms / 60000));
     const days = Math.floor(totalMin / (60 * 24));
     const hours = Math.floor((totalMin - days * 60 * 24) / 60);
@@ -2899,6 +2902,45 @@
     return parts.join(" ");
   }
 
+  function isTimeRemainingUnavailableText(str) {
+    const s = String(str || "").trim().toLowerCase();
+    return s === "not available" || s === "n/a" || s === "na";
+  }
+
+  /**
+   * Editable time-remaining fields: never leave "Not Available" as the typed value.
+   * Read-only labels can still use formatRemainingMs() directly.
+   */
+  function setTimeRemainingInputDisplay(input, ms) {
+    if (!input) return;
+    if (document.activeElement === input) return;
+    input.placeholder = TIME_REMAINING_PLACEHOLDER;
+    if (!Number.isFinite(ms) || ms <= 0) {
+      input.value = "";
+      return;
+    }
+    input.value = formatRemainingMs(ms);
+  }
+
+  function clearTimeRemainingUnavailableValue(input) {
+    if (!input) return false;
+    if (!isTimeRemainingUnavailableText(input.value)) return false;
+    input.value = "";
+    input.placeholder = TIME_REMAINING_PLACEHOLDER;
+    return true;
+  }
+
+  function wireTimeRemainingInputEditing(input) {
+    if (!input || input._timeRemainingEditWired) return;
+    input._timeRemainingEditWired = true;
+    const clearIfNeeded = () => {
+      clearTimeRemainingUnavailableValue(input);
+    };
+    input.addEventListener("focus", clearIfNeeded);
+    input.addEventListener("pointerdown", clearIfNeeded);
+    input.addEventListener("beforeinput", clearIfNeeded);
+  }
+
   /**
    * Parse user input like "6d 7hr", "6 day 7hr", "6 days 7 hours" to milliseconds.
    * Supports: Nd, Nday, Ndays, Nh, Nhr, Nhrs, Nhour, Nhours, Nm, Nmin, Nmins.
@@ -2906,7 +2948,7 @@
   function parseTimeRemainingToMs(str) {
     if (!str || typeof str !== "string") return null;
     const s = str.trim().toLowerCase();
-    if (!s) return null;
+    if (!s || isTimeRemainingUnavailableText(str)) return null;
     let totalMs = 0;
     const dayRe = /(\d+(?:\.\d+)?)\s*(?:d|day|days)\b/g;
     const hourRe = /(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/g;

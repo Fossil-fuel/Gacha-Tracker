@@ -20,8 +20,6 @@ const MONTHS = {
   december: 12, dec: 12,
 };
 
-const SKIP_EVENT = /gift of odyssey|planar fissure|garden of plenty|aptitude showcase|redeem code|web event|sign-?in|check-?in|login event|beginner event|authority level|protocol reconnection|operator progression|headhunting/i;
-
 function decodeEntities(s) {
   return String(s || "")
     .replace(/&amp;/g, "&")
@@ -147,6 +145,27 @@ function classifyHeading(text) {
   return "other";
 }
 
+/**
+ * Description / how-to cells sit beside real event titles on many guide tables.
+ * Detect sentence blurbs for every game — not a per-title skip list.
+ */
+function looksLikeEventBlurb(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  const words = raw.split(/\s+/).filter(Boolean);
+  // Imperative / instruction openings (any game).
+  if (/^(go to|help |help out|participate|continue to|play |raise |visit the|make |form |create |join the|earn |claim |log in|login|complete the|complete |unlock |reach |spend |use |collect |clear |defeat |finish )\b/i.test(raw)) return true;
+  // "Players can…", "Proxies can…", "Trailblazers can…"
+  if (/^[A-Za-z][A-Za-z'’-]{1,24}s?\s+(can|will|must|should|may|need to)\b/i.test(raw)) return true;
+  if (/^you (can|will|must|should|may|need to)\b/i.test(raw)) return true;
+  // Goal / reward phrasing typical of blurb columns, not titles.
+  if (/\b(can join|can earn|to earn|to complete|to claim|to unlock|to receive|rewards?!?)\b/i.test(raw)) return true;
+  // Long sentence with a finite verb in the middle.
+  if (words.length >= 8 && /\b(can|will|to|for|with|from|during|your|their)\b/i.test(raw)) return true;
+  if (words.length > 12) return true;
+  return false;
+}
+
 function headingIsTask(text, kind) {
   if (!text || text.length > 90) return false;
   if ((kind === "character" ? text.length < 2 : text.length < 4)) return false;
@@ -158,10 +177,7 @@ function headingIsTask(text, kind) {
   if (/^\d{1,2}\/\d{1,2}\/\d{4}(\s*[-–]\s*\d{1,2}\/\d{1,2}\/\d{4})?$/.test(text)) return false;
   if (/^version\s+\d+\.\d+/i.test(text) && /mission|quest|event|character|banner|map|relic/i.test(text)) return false;
   if (/(quests?|missions?)$/i.test(text) && !/[-–:]|\bmain\b|\bchapter\b|\boperator\b/i.test(text)) return false;
-  if (kind === "event" && /^(go to|help |help out|participate|continue to|play |raise |visit the|make |form |create |proxies |players |agents |you can|join the)\b/i.test(text)) return false;
-  // Description cells next to event titles ("Proxies can join…", "…to earn rewards").
-  if (kind === "event" && /\b(can join|to earn|to complete|rewards!?|polychrome rewards)\b/i.test(text)) return false;
-  if (kind === "event" && text.split(" ").length > 12) return false;
+  if (kind === "event" && looksLikeEventBlurb(text)) return false;
   if (kind === "story" && /^(new )?(missions?|quests?|stories)$/i.test(text)) return false;
   if (kind === "event" && /events?$|schedule|calendar|summary/i.test(text)) return false;
   if (kind === "character" && /characters?$|operators?$|agents?$|resonators?$|choice$/i.test(text)) return false;
@@ -326,7 +342,7 @@ function parseGame8Html(html) {
       endDate: range.end || null,
       endDateTBD: !range.end,
       note: (held && held.note) || "",
-      checked: !SKIP_EVENT.test(name),
+      checked: true,
     };
     events.push(item);
     lastEvent = item;
@@ -867,7 +883,7 @@ function applyEventPageDates(built, eventPages, today) {
       endDate: detail.endDate,
       endDateTBD: !detail.endDate,
       description: eventDescription(detail.title, ""),
-      checked: upcoming ? false : !SKIP_EVENT.test(detail.title),
+      checked: upcoming ? false : true,
     });
   });
   // Reminder end from current-version rows before past events are unchecked (next-patch is already unchecked).
@@ -966,4 +982,6 @@ module.exports = {
   nextPatchVersion,
   inferNextVersion,
   normLabel,
+  looksLikeEventBlurb,
+  headingIsTask,
 };

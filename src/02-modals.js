@@ -2424,7 +2424,7 @@
     const ms = taskModal.taskType === "weeklies"
       ? getWeeklyTimeRemainingMs(tempTask, null, game)
       : getEndgameTimeRemainingMs(tempTask, null, game);
-    el.value = formatRemainingMs(ms);
+    setTimeRemainingInputDisplay(el, ms);
   }
 
   function applyTaskTimeRemainingFromInput() {
@@ -2435,6 +2435,7 @@
     const freqEvery = qs("taskFrequencyEvery");
     const limEvery = qs("taskTimeLimitEvery");
     if (!input || !dateInput || !resetTime) return;
+    clearTimeRemainingUnavailableValue(input);
     const remainingMs = parseTimeRemainingToMs(input.value.trim());
     if (remainingMs == null || remainingMs <= 0) return;
     const freqUnit = taskModal.frequencyUnit || "week";
@@ -2452,7 +2453,7 @@
     dateInput.value = dateStr;
     resetTime.value = timeStr;
     if (typeof syncTaskCycleEndTimeUI === "function") syncTaskCycleEndTimeUI();
-    input.value = formatRemainingMs(remainingMs);
+    setTimeRemainingInputDisplay(input, remainingMs);
     const dayOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday);
     if (dayOfWeek >= 0) updateDaySelection(dayOfWeek);
   }
@@ -2717,6 +2718,7 @@
       rowRemaining.appendChild(labelRem);
       rowRemaining.appendChild(inputWrap);
       extra.appendChild(rowRemaining);
+      wireTimeRemainingInputEditing(remainingInput);
       remainingInput.addEventListener("blur", applyTaskTimeRemainingFromInput);
       remainingInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -2726,7 +2728,6 @@
       });
 
       input2.addEventListener("change", () => { updateTaskTimeRemainingDisplay(); });
-      remainingInput.addEventListener("input", () => updateTaskTimeRemainingDisplay());
     }
   }
 
@@ -2909,10 +2910,7 @@ function syncTaskCycleEndTimeUI() {
     if (remaining) {
       remaining.disabled = isTbd;
       remaining.setAttribute("aria-disabled", isTbd ? "true" : "false");
-      if (isTbd) {
-        remaining.value = "";
-        remaining.placeholder = "e.g. 6d 7hr";
-      }
+      if (isTbd) setTimeRemainingInputDisplay(remaining, 0);
     }
     if (!isTbd) updateManualResetTimeRemainingDisplay();
   }
@@ -2942,18 +2940,16 @@ function syncTaskCycleEndTimeUI() {
     const tbd = qs("manualResetDueTbd");
     if (!remaining) return;
     if (tbd && tbd.checked) {
-      remaining.value = "";
-      remaining.placeholder = "e.g. 6d 7hr";
+      setTimeRemainingInputDisplay(remaining, 0);
       return;
     }
     const endMoment = getManualResetModalEndMoment();
     if (!endMoment) {
-      remaining.value = "";
-      remaining.placeholder = "e.g. 6d 7hr";
+      setTimeRemainingInputDisplay(remaining, 0);
       return;
     }
     const ms = endMoment.getTime() - getSimulatedNow().getTime();
-    remaining.value = ms > 0 ? formatRemainingMs(ms) : "Not Available";
+    setTimeRemainingInputDisplay(remaining, ms);
   }
 
   function applyManualResetTimeRemainingFromInput() {
@@ -2963,6 +2959,7 @@ function syncTaskCycleEndTimeUI() {
     const tbd = qs("manualResetDueTbd");
     if (!remaining || !dueInput) return;
     if (tbd && tbd.checked) return;
+    clearTimeRemainingUnavailableValue(remaining);
     const remainingMs = parseTimeRemainingToMs(remaining.value.trim());
     if (remainingMs == null || remainingMs <= 0) return;
     const endDate = new Date(getSimulatedNow().getTime() + remainingMs);
@@ -2972,7 +2969,7 @@ function syncTaskCycleEndTimeUI() {
       tbd.checked = false;
       syncManualResetDueInputs();
     }
-    remaining.value = formatRemainingMs(remainingMs);
+    setTimeRemainingInputDisplay(remaining, remainingMs);
   }
 
   function openManualResetModal(opts) {
@@ -3237,6 +3234,7 @@ function syncTaskCycleEndTimeUI() {
       dueTime.addEventListener("input", updateManualResetTimeRemainingDisplay);
     }
     if (remaining) {
+      wireTimeRemainingInputEditing(remaining);
       remaining.addEventListener("blur", applyManualResetTimeRemainingFromInput);
       remaining.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {

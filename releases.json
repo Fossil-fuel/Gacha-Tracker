@@ -12,7 +12,9 @@
         "Save folder: this PC can keep C:\\Gacha Tracker; a new install uses Local AppData\\Gacha Tracker.",
         "Home opens on the checklist, with Continue to Home from About and a first-run game picker when empty.",
         "Phone menu holds Discord, GitHub, and Ko-fi; Data uses a game dropdown; page descriptions can hide in Settings → Display.",
-        "Scan updates can suggest extracurricular tasks from pages you choose. Promotional description lines are skipped. The public website does not include Scan updates.",
+        "Scan updates drops description blurbs for every game, flags recurring names across scans, and lets you hide them from future scans with an optional note in Games → Data.",
+        "Time remaining fields clear properly when you type (manual reset, task edit, extracurricular).",
+        "The public website does not include Scan updates.",
         "On iPhone, open the site in Safari and choose Share, then Add to Home Screen."
       ]
     }

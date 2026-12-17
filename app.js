@@ -3019,8 +3019,11 @@
     return e * (u === "day" ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000);
   }
 
+  const TIME_REMAINING_UNAVAILABLE = "Not Available";
+  const TIME_REMAINING_PLACEHOLDER = "e.g. 6d 7hr";
+
   function formatRemainingMs(ms) {
-    if (!Number.isFinite(ms) || ms <= 0) return "Not Available";
+    if (!Number.isFinite(ms) || ms <= 0) return TIME_REMAINING_UNAVAILABLE;
     const totalMin = Math.max(1, Math.ceil(ms / 60000));
     const days = Math.floor(totalMin / (60 * 24));
     const hours = Math.floor((totalMin - days * 60 * 24) / 60);
@@ -3032,6 +3035,45 @@
     return parts.join(" ");
   }
 
+  function isTimeRemainingUnavailableText(str) {
+    const s = String(str || "").trim().toLowerCase();
+    return s === "not available" || s === "n/a" || s === "na";
+  }
+
+  /**
+   * Editable time-remaining fields: never leave "Not Available" as the typed value.
+   * Read-only labels can still use formatRemainingMs() directly.
+   */
+  function setTimeRemainingInputDisplay(input, ms) {
+    if (!input) return;
+    if (document.activeElement === input) return;
+    input.placeholder = TIME_REMAINING_PLACEHOLDER;
+    if (!Number.isFinite(ms) || ms <= 0) {
+      input.value = "";
+      return;
+    }
+    input.value = formatRemainingMs(ms);
+  }
+
+  function clearTimeRemainingUnavailableValue(input) {
+    if (!input) return false;
+    if (!isTimeRemainingUnavailableText(input.value)) return false;
+    input.value = "";
+    input.placeholder = TIME_REMAINING_PLACEHOLDER;
+    return true;
+  }
+
+  function wireTimeRemainingInputEditing(input) {
+    if (!input || input._timeRemainingEditWired) return;
+    input._timeRemainingEditWired = true;
+    const clearIfNeeded = () => {
+      clearTimeRemainingUnavailableValue(input);
+    };
+    input.addEventListener("focus", clearIfNeeded);
+    input.addEventListener("pointerdown", clearIfNeeded);
+    input.addEventListener("beforeinput", clearIfNeeded);
+  }
+
   /**
    * Parse user input like "6d 7hr", "6 day 7hr", "6 days 7 hours" to milliseconds.
    * Supports: Nd, Nday, Ndays, Nh, Nhr, Nhrs, Nhour, Nhours, Nm, Nmin, Nmins.
@@ -3039,7 +3081,7 @@
   function parseTimeRemainingToMs(str) {
     if (!str || typeof str !== "string") return null;
     const s = str.trim().toLowerCase();
-    if (!s) return null;
+    if (!s || isTimeRemainingUnavailableText(str)) return null;
     let totalMs = 0;
     const dayRe = /(\d+(?:\.\d+)?)\s*(?:d|day|days)\b/g;
     const hourRe = /(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/g;
@@ -13236,7 +13278,7 @@
     const ms = taskModal.taskType === "weeklies"
       ? getWeeklyTimeRemainingMs(tempTask, null, game)
       : getEndgameTimeRemainingMs(tempTask, null, game);
-    el.value = formatRemainingMs(ms);
+    setTimeRemainingInputDisplay(el, ms);
   }
 
   function applyTaskTimeRemainingFromInput() {
@@ -13247,6 +13289,7 @@
     const freqEvery = qs("taskFrequencyEvery");
     const limEvery = qs("taskTimeLimitEvery");
     if (!input || !dateInput || !resetTime) return;
+    clearTimeRemainingUnavailableValue(input);
     const remainingMs = parseTimeRemainingToMs(input.value.trim());
     if (remainingMs == null || remainingMs <= 0) return;
     const freqUnit = taskModal.frequencyUnit || "week";
@@ -13264,7 +13307,7 @@
     dateInput.value = dateStr;
     resetTime.value = timeStr;
     if (typeof syncTaskCycleEndTimeUI === "function") syncTaskCycleEndTimeUI();
-    input.value = formatRemainingMs(remainingMs);
+    setTimeRemainingInputDisplay(input, remainingMs);
     const dayOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday);
     if (dayOfWeek >= 0) updateDaySelection(dayOfWeek);
   }
@@ -13529,6 +13572,7 @@
       rowRemaining.appendChild(labelRem);
       rowRemaining.appendChild(inputWrap);
       extra.appendChild(rowRemaining);
+      wireTimeRemainingInputEditing(remainingInput);
       remainingInput.addEventListener("blur", applyTaskTimeRemainingFromInput);
       remainingInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -13538,7 +13582,6 @@
       });
 
       input2.addEventListener("change", () => { updateTaskTimeRemainingDisplay(); });
-      remainingInput.addEventListener("input", () => updateTaskTimeRemainingDisplay());
     }
   }
 
@@ -13721,10 +13764,7 @@ function syncTaskCycleEndTimeUI() {
     if (remaining) {
       remaining.disabled = isTbd;
       remaining.setAttribute("aria-disabled", isTbd ? "true" : "false");
-      if (isTbd) {
-        remaining.value = "";
-        remaining.placeholder = "e.g. 6d 7hr";
-      }
+      if (isTbd) setTimeRemainingInputDisplay(remaining, 0);
     }
     if (!isTbd) updateManualResetTimeRemainingDisplay();
   }
@@ -13754,18 +13794,16 @@ function syncTaskCycleEndTimeUI() {
     const tbd = qs("manualResetDueTbd");
     if (!remaining) return;
     if (tbd && tbd.checked) {
-      remaining.value = "";
-      remaining.placeholder = "e.g. 6d 7hr";
+      setTimeRemainingInputDisplay(remaining, 0);
       return;
     }
     const endMoment = getManualResetModalEndMoment();
     if (!endMoment) {
-      remaining.value = "";
-      remaining.placeholder = "e.g. 6d 7hr";
+      setTimeRemainingInputDisplay(remaining, 0);
       return;
     }
     const ms = endMoment.getTime() - getSimulatedNow().getTime();
-    remaining.value = ms > 0 ? formatRemainingMs(ms) : "Not Available";
+    setTimeRemainingInputDisplay(remaining, ms);
   }
 
   function applyManualResetTimeRemainingFromInput() {
@@ -13775,6 +13813,7 @@ function syncTaskCycleEndTimeUI() {
     const tbd = qs("manualResetDueTbd");
     if (!remaining || !dueInput) return;
     if (tbd && tbd.checked) return;
+    clearTimeRemainingUnavailableValue(remaining);
     const remainingMs = parseTimeRemainingToMs(remaining.value.trim());
     if (remainingMs == null || remainingMs <= 0) return;
     const endDate = new Date(getSimulatedNow().getTime() + remainingMs);
@@ -13784,7 +13823,7 @@ function syncTaskCycleEndTimeUI() {
       tbd.checked = false;
       syncManualResetDueInputs();
     }
-    remaining.value = formatRemainingMs(remainingMs);
+    setTimeRemainingInputDisplay(remaining, remainingMs);
   }
 
   function openManualResetModal(opts) {
@@ -14049,6 +14088,7 @@ function syncTaskCycleEndTimeUI() {
       dueTime.addEventListener("input", updateManualResetTimeRemainingDisplay);
     }
     if (remaining) {
+      wireTimeRemainingInputEditing(remaining);
       remaining.addEventListener("blur", applyManualResetTimeRemainingFromInput);
       remaining.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -24379,13 +24419,12 @@ function syncTaskCycleEndTimeUI() {
     const isTBD = endTBDInput && endTBDInput.checked;
     const endStr = endInput && endInput.value ? endInput.value.trim() : "";
     if (isTBD || !endStr) {
-      input.value = "";
-      input.placeholder = "e.g. 6d 7hr";
+      setTimeRemainingInputDisplay(input, 0);
       return;
     }
     const m = endStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!m) {
-      input.value = "";
+      setTimeRemainingInputDisplay(input, 0);
       return;
     }
     const timeStr = (endTimeInput && endTimeInput.value) ? endTimeInput.value.trim() : "23:59";
@@ -24396,7 +24435,7 @@ function syncTaskCycleEndTimeUI() {
     const endMoment = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), h, min, sec);
     const now = getSimulatedNow();
     const ms = endMoment.getTime() - now.getTime();
-    input.value = ms > 0 ? formatRemainingMs(ms) : "Not Available";
+    setTimeRemainingInputDisplay(input, ms);
   }
 
   function applyExtracurricularTimeRemainingFromInput() {
@@ -24405,6 +24444,7 @@ function syncTaskCycleEndTimeUI() {
     const endTimeInput = document.getElementById("extracurricularTaskEndTime");
     const endTBDInput = document.getElementById("extracurricularTaskEndDateTBD");
     if (!input || !endInput) return;
+    clearTimeRemainingUnavailableValue(input);
     const remainingMs = parseTimeRemainingToMs(input.value.trim());
     if (remainingMs == null || remainingMs <= 0) return;
     const now = getSimulatedNow();
@@ -24420,12 +24460,13 @@ function syncTaskCycleEndTimeUI() {
     }
     const endRow = document.querySelector(".extracurricular-end-date-row");
     if (endRow) endRow.style.display = "";
-    input.value = formatRemainingMs(remainingMs);
+    setTimeRemainingInputDisplay(input, remainingMs);
   }
 
   function initExtracurricularTimeRemainingInput() {
     const input = document.getElementById("extracurricularTimeRemainingInput");
     if (!input) return;
+    wireTimeRemainingInputEditing(input);
     input.addEventListener("blur", applyExtracurricularTimeRemainingFromInput);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -27179,6 +27220,8 @@ function syncTaskCycleEndTimeUI() {
     if (scan.reminderDismissedEndDate != null && !isValidDateStr(scan.reminderDismissedEndDate)) {
       scan.reminderDismissedEndDate = null;
     }
+    if (!Array.isArray(scan.hiddenTasks)) scan.hiddenTasks = [];
+    if (!scan.sightings || typeof scan.sightings !== "object") scan.sightings = {};
     return scan;
   }
 
@@ -27191,10 +27234,88 @@ function syncTaskCycleEndTimeUI() {
       .trim();
   }
 
+  function extraScanCoreLabel(s) {
+    return String(s || "")
+      .replace(/^◆\s*/, "")
+      .replace(/^\d+\.\d+\s+/, "")
+      .replace(/^\d+\s+\d+\s+/, "")
+      .trim();
+  }
+
   function extraScanLabelsMatch(a, b) {
     if (!a || !b) return false;
-    const core = (value) => String(value || "").replace(/^\d+\s+\d+\s+/, "").trim();
-    return core(a) === core(b);
+    return extraScanNorm(extraScanCoreLabel(a)) === extraScanNorm(extraScanCoreLabel(b));
+  }
+
+  function extraScanHiddenEntry(scan, label) {
+    const key = extraScanNorm(label);
+    if (!key || !scan || !Array.isArray(scan.hiddenTasks)) return null;
+    return scan.hiddenTasks.find((entry) => entry && extraScanLabelsMatch(extraScanNorm(entry.label || entry.key), key)) || null;
+  }
+
+  function hideExtraScanTask(game, label, opts) {
+    const scan = ensureExtraScan(game);
+    const key = extraScanNorm(label);
+    if (!key) return null;
+    let entry = extraScanHiddenEntry(scan, label);
+    if (!entry) {
+      entry = {
+        key: key,
+        label: String(label || "").trim() || key,
+        note: "",
+        recurring: !!(opts && opts.recurring),
+        hiddenAt: new Date().toISOString(),
+      };
+      scan.hiddenTasks.push(entry);
+    }
+    if (opts && typeof opts.note === "string") entry.note = opts.note;
+    if (opts && opts.recurring) entry.recurring = true;
+    save();
+    return entry;
+  }
+
+  function unhideExtraScanTask(game, label) {
+    const scan = ensureExtraScan(game);
+    const key = extraScanNorm(label);
+    scan.hiddenTasks = (scan.hiddenTasks || []).filter(
+      (entry) => !(entry && extraScanLabelsMatch(extraScanNorm(entry.label || entry.key), key))
+    );
+    save();
+  }
+
+  function recordExtraScanSightings(game, tasks, versionLabel) {
+    const scan = ensureExtraScan(game);
+    const now = new Date().toISOString();
+    const ver = String(versionLabel || scan.versionLabel || "").trim();
+    (tasks || []).forEach((task) => {
+      const display = extraScanCoreLabel(task && task.label);
+      const key = extraScanNorm(display);
+      if (!key) return;
+      const prev = scan.sightings[key] || { label: display, count: 0, versions: [] };
+      const versions = Array.isArray(prev.versions) ? prev.versions.slice() : [];
+      if (ver && versions.indexOf(ver) === -1) versions.push(ver);
+      // Count once per version when possible; otherwise once per scan stamp day.
+      const day = now.slice(0, 10);
+      const sameDay = prev.lastSeenAt && String(prev.lastSeenAt).slice(0, 10) === day;
+      const sameVer = ver && prev.lastVersion && prev.lastVersion === ver;
+      let count = Number(prev.count) || 0;
+      if (!(sameDay && sameVer)) count += 1;
+      scan.sightings[key] = {
+        label: String(display || prev.label || key).trim(),
+        count: Math.max(count, versions.length),
+        lastSeenAt: now,
+        lastVersion: ver || prev.lastVersion || "",
+        versions: versions.slice(-12),
+      };
+    });
+  }
+
+  function extraScanIsRecurring(scan, label) {
+    const key = extraScanNorm(extraScanCoreLabel(label));
+    const hit = scan && scan.sightings && scan.sightings[key];
+    if (!hit) return false;
+    if ((Number(hit.count) || 0) >= 2) return true;
+    return Array.isArray(hit.versions) && hit.versions.length >= 2;
   }
 
   function extraScanUpdateEnded(game) {
@@ -27220,19 +27341,34 @@ function syncTaskCycleEndTimeUI() {
   }
 
   function filterExtraScanProposals(game, tasks) {
+    const scan = ensureExtraScan(game);
     const existing = (state.extracurricularTasks || [])
       .filter((t) => t && t.gameId === game.id)
       .map((t) => extraScanNorm(t.label));
     const list = Array.isArray(tasks) ? tasks : [];
     const kept = [];
     const skipped = [];
+    const hidden = [];
     list.forEach((task) => {
       const key = extraScanNorm(task.label);
       if (!key) return;
-      if (existing.some((have) => extraScanLabelsMatch(have, key))) skipped.push(task);
-      else kept.push(task);
+      if (extraScanHiddenEntry(scan, task.label)) {
+        hidden.push(task);
+        return;
+      }
+      if (existing.some((have) => extraScanLabelsMatch(have, key))) {
+        skipped.push(task);
+        return;
+      }
+      const recurring = extraScanIsRecurring(scan, task.label);
+      kept.push(Object.assign({}, task, {
+        recurring: recurring,
+        // Recurring tasks stay visible but off by default so the person can hide or add.
+        checked: recurring ? false : task.checked !== false,
+      }));
     });
     kept._skippedExisting = skipped;
+    kept._hiddenByUser = hidden;
     return kept;
   }
 
@@ -27353,6 +27489,7 @@ function syncTaskCycleEndTimeUI() {
     scan.updateEndDate = payload.updateEndDate || null;
     scan.releasedOn = payload.releasedOn || null;
     scan.lastScanAt = new Date().toISOString();
+    recordExtraScanSightings(game, payload.tasks || [], scan.versionLabel);
     save();
     const proposals = filterExtraScanProposals(game, payload.tasks || []);
     showExtraScanReview(game, proposals, payload);
@@ -27373,12 +27510,14 @@ function syncTaskCycleEndTimeUI() {
     intro.className = "extra-scan-status";
     const ver = payload.version ? "Version " + payload.version : "This update";
     const skipped = (proposals && proposals._skippedExisting) || [];
+    const hiddenCount = ((proposals && proposals._hiddenByUser) || []).length;
+    const recurringCount = proposals.filter((t) => t && t.recurring).length;
     intro.textContent = proposals.length
       ? ver + " for " + (game.name || "this game") + ". Nothing already saved is removed. Pick what to add. Story tasks stay open (end TBD), start on the update date, and name the banner character in the description. Event tasks use the event name only. Start and end dates are read from each event's own page. The description says login bonus, gameplay, spending, reward bonus, returnee, or character trial."
       : ver + " did not find any new story or event tasks" +
         (skipped.length ? " — matching ones are already in Extracurricular." : " after your latest matching extracurricular task.");
     wrap.appendChild(intro);
-    if (skipped.length) {
+    if (skipped.length || hiddenCount || recurringCount) {
       const skipNote = document.createElement("p");
       skipNote.className = "extra-scan-status";
       const storySkip = skipped.filter((t) => t.kind === "STORY").map((t) => t.label).filter(Boolean);
@@ -27386,6 +27525,8 @@ function syncTaskCycleEndTimeUI() {
       const bits = [];
       if (storySkip.length) bits.push("Already saved story: " + storySkip.join(", "));
       if (eventSkip) bits.push(eventSkip + " event(s) already saved (hidden from this list)");
+      if (hiddenCount) bits.push(hiddenCount + " hidden by you (manage in Games → Data)");
+      if (recurringCount) bits.push(recurringCount + " flagged as recurring — unchecked by default; use Hide from future scans to stop listing them");
       skipNote.textContent = bits.join(". ") + ".";
       wrap.appendChild(skipNote);
     }
@@ -27406,18 +27547,27 @@ function syncTaskCycleEndTimeUI() {
       const list = document.createElement("div");
       list.className = "extra-scan-list";
       proposals.forEach((task, index) => {
-        const row = document.createElement("label");
-        row.className = "extra-scan-item";
+        const row = document.createElement("div");
+        row.className = "extra-scan-item" + (task.recurring ? " extra-scan-item-recurring" : "");
+        const pick = document.createElement("label");
+        pick.className = "extra-scan-item-pick";
         const box = document.createElement("input");
         box.type = "checkbox";
         box.className = "fill-toggle";
         box.checked = task.checked !== false;
-        checks.push({ box, task, index });
+        checks.push({ box, task, index, row });
         const copy = document.createElement("span");
         copy.className = "extra-scan-item-copy";
         const kind = document.createElement("span");
         kind.className = "extra-scan-kind";
         kind.textContent = task.kind === "STORY" ? "STORY" : "EVENT";
+        if (task.recurring) {
+          const flag = document.createElement("span");
+          flag.className = "extra-scan-recurring-flag";
+          flag.textContent = "Recurring";
+          kind.appendChild(document.createTextNode(" · "));
+          kind.appendChild(flag);
+        }
         const title = document.createElement("span");
         title.className = "extra-scan-item-title";
         title.textContent = task.label || "Untitled";
@@ -27428,8 +27578,29 @@ function syncTaskCycleEndTimeUI() {
         copy.appendChild(kind);
         copy.appendChild(title);
         copy.appendChild(meta);
-        row.appendChild(box);
-        row.appendChild(copy);
+        pick.appendChild(box);
+        pick.appendChild(copy);
+        const hideBtn = document.createElement("button");
+        hideBtn.type = "button";
+        hideBtn.className = "btn btn-ghost btn-sm extra-scan-hide-btn";
+        hideBtn.textContent = "Hide from future scans";
+        hideBtn.title = "Hide this label from future scans. Manage notes in Games → Data.";
+        hideBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          hideExtraScanTask(game, task.label, { recurring: !!task.recurring });
+          row.remove();
+          const at = checks.findIndex((c) => c.row === row);
+          if (at >= 0) checks.splice(at, 1);
+          if (!checks.length) {
+            const empty = document.createElement("p");
+            empty.className = "extra-scan-status";
+            empty.textContent = "All remaining items were hidden. You can restore them in Games → Data.";
+            list.replaceWith(empty);
+          }
+        });
+        row.appendChild(pick);
+        row.appendChild(hideBtn);
         list.appendChild(row);
       });
       wrap.appendChild(list);
@@ -27441,7 +27612,7 @@ function syncTaskCycleEndTimeUI() {
       addBtn.className = "btn";
       addBtn.textContent = "Add selected";
       addBtn.addEventListener("click", () => {
-        const chosen = checks.filter((row) => row.box.checked).map((row) => row.task);
+        const chosen = checks.filter((row) => row.box.checked && row.box.isConnected).map((row) => row.task);
         if (!chosen.length) return;
         commitExtraScanTasks(game, chosen);
         closeExtraScanModal();
@@ -27615,6 +27786,156 @@ function syncTaskCycleEndTimeUI() {
     });
     paintUrls();
     content.appendChild(pagesWrap);
+
+    const hideSection = document.createElement("div");
+    hideSection.className = "extra-scan-hidden-section";
+    const hideHead = document.createElement("div");
+    hideHead.className = "endgame-currency-row endgame-currency-row-with-desc";
+    const hideLabel = document.createElement("label");
+    hideLabel.textContent = "Hidden from scan";
+    const hideInfo = document.createElement("span");
+    hideInfo.className = "currency-info-icon";
+    hideInfo.title = "Labels you chose not to show in future Scan updates. Recurring events are flagged after they appear across scans. Notes are for you only.";
+    hideInfo.setAttribute("aria-label", "More information");
+    hideInfo.textContent = "ⓘ";
+    hideLabel.appendChild(hideInfo);
+    hideHead.appendChild(hideLabel);
+    const hideDesc = document.createElement("span");
+    hideDesc.className = "endgame-currency-desc";
+    hideDesc.textContent = "Stop listing a task in future scans, and keep an optional note. Recurring names are flagged when the same label shows up again.";
+    hideHead.appendChild(hideDesc);
+    hideSection.appendChild(hideHead);
+
+    const hideList = document.createElement("div");
+    hideList.className = "extra-scan-hidden-list";
+    hideSection.appendChild(hideList);
+
+    function paintHidden() {
+      ensureExtraScan(game);
+      hideList.innerHTML = "";
+      const hidden = (scan.hiddenTasks || []).slice().sort((a, b) =>
+        String(a.label || a.key || "").localeCompare(String(b.label || b.key || ""), undefined, { sensitivity: "base" })
+      );
+      const recurringOpen = Object.keys(scan.sightings || {})
+        .map((key) => {
+          const hit = scan.sightings[key];
+          if (!hit) return null;
+          const label = hit.label || key;
+          if (!extraScanIsRecurring(scan, label)) return null;
+          if (extraScanHiddenEntry(scan, label)) return null;
+          return hit;
+        })
+        .filter(Boolean)
+        .sort((a, b) => String(a.label || "").localeCompare(String(b.label || ""), undefined, { sensitivity: "base" }));
+
+      if (!hidden.length && !recurringOpen.length) {
+        const empty = document.createElement("p");
+        empty.className = "endgame-currency-desc extra-scan-hidden-empty";
+        empty.textContent = "Nothing hidden yet. After a few scans, recurring names show up here so you can hide them.";
+        hideList.appendChild(empty);
+        return;
+      }
+
+      if (recurringOpen.length) {
+        const sub = document.createElement("p");
+        sub.className = "endgame-currency-desc extra-scan-hidden-sub";
+        sub.textContent = "Seen across scans — not hidden yet";
+        hideList.appendChild(sub);
+        recurringOpen.forEach((hit) => {
+          const row = document.createElement("div");
+          row.className = "extra-scan-hidden-row extra-scan-hidden-row-suggest";
+          const main = document.createElement("div");
+          main.className = "extra-scan-hidden-main";
+          const name = document.createElement("div");
+          name.className = "extra-scan-hidden-name";
+          name.textContent = hit.label || "Untitled";
+          const meta = document.createElement("div");
+          meta.className = "extra-scan-hidden-meta";
+          const n = Number(hit.count) || 0;
+          const vers = Array.isArray(hit.versions) ? hit.versions.length : 0;
+          meta.textContent = "Recurring · seen " + n + " time" + (n === 1 ? "" : "s") +
+            (vers ? " across " + vers + " version" + (vers === 1 ? "" : "s") : "");
+          const note = document.createElement("textarea");
+          note.className = "extra-scan-hidden-note";
+          note.rows = 2;
+          note.placeholder = "Note (optional) — e.g. login bonus, permanent mode";
+          note.value = hit.note || "";
+          note.setAttribute("aria-label", "Note for " + (hit.label || "recurring task"));
+          note.addEventListener("change", () => {
+            hit.note = note.value;
+            save();
+          });
+          main.appendChild(name);
+          main.appendChild(meta);
+          main.appendChild(note);
+          const hide = document.createElement("button");
+          hide.type = "button";
+          hide.className = "btn btn-ghost btn-sm";
+          hide.textContent = "Hide from future scans";
+          hide.addEventListener("click", () => {
+            hideExtraScanTask(game, hit.label, {
+              recurring: true,
+              note: String(note.value || hit.note || ""),
+            });
+            paintHidden();
+          });
+          row.appendChild(main);
+          row.appendChild(hide);
+          hideList.appendChild(row);
+        });
+      }
+
+      if (hidden.length) {
+        if (recurringOpen.length) {
+          const sub = document.createElement("p");
+          sub.className = "endgame-currency-desc extra-scan-hidden-sub";
+          sub.textContent = "Hidden from future scans";
+          hideList.appendChild(sub);
+        }
+        hidden.forEach((entry) => {
+          const row = document.createElement("div");
+          row.className = "extra-scan-hidden-row";
+          const main = document.createElement("div");
+          main.className = "extra-scan-hidden-main";
+          const name = document.createElement("div");
+          name.className = "extra-scan-hidden-name";
+          name.textContent = entry.label || entry.key || "Untitled";
+          if (entry.recurring) {
+            const flag = document.createElement("span");
+            flag.className = "extra-scan-recurring-flag";
+            flag.textContent = "Recurring";
+            name.appendChild(document.createTextNode(" "));
+            name.appendChild(flag);
+          }
+          const note = document.createElement("textarea");
+          note.className = "extra-scan-hidden-note";
+          note.rows = 2;
+          note.placeholder = "Note (optional) — e.g. login bonus, permanent mode";
+          note.value = entry.note || "";
+          note.setAttribute("aria-label", "Note for " + (entry.label || "hidden task"));
+          note.addEventListener("change", () => {
+            entry.note = note.value;
+            save();
+          });
+          main.appendChild(name);
+          main.appendChild(note);
+          const restore = document.createElement("button");
+          restore.type = "button";
+          restore.className = "btn btn-ghost btn-sm";
+          restore.textContent = "Show again";
+          restore.addEventListener("click", () => {
+            unhideExtraScanTask(game, entry.label || entry.key);
+            paintHidden();
+          });
+          row.appendChild(main);
+          row.appendChild(restore);
+          hideList.appendChild(row);
+        });
+      }
+    }
+
+    paintHidden();
+    content.appendChild(hideSection);
   }
 
   function initExtraScanModal() {

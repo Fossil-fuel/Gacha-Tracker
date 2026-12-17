@@ -7755,7 +7755,19 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
+}
+
+.extra-scan-item-pick {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  flex: 1;
+  min-width: 0;
   cursor: pointer;
+}
+
+.extra-scan-item-recurring {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
 .extra-scan-item-copy {
@@ -7771,6 +7783,12 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   color: var(--accent);
 }
 
+.extra-scan-recurring-flag {
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+
 .extra-scan-item-title {
   color: var(--text);
 }
@@ -7778,6 +7796,74 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 .extra-scan-item-meta {
   color: var(--text-muted);
   font-size: 0.85rem;
+}
+
+.extra-scan-hide-btn {
+  flex-shrink: 0;
+  align-self: center;
+  white-space: nowrap;
+}
+
+.extra-scan-hidden-section {
+  margin-top: 1.1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+.extra-scan-hidden-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.45rem;
+}
+
+.extra-scan-hidden-sub,
+.extra-scan-hidden-empty {
+  margin: 0.15rem 0 0;
+}
+
+.extra-scan-hidden-row {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.extra-scan-hidden-row-suggest {
+  border-style: dashed;
+}
+
+.extra-scan-hidden-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.extra-scan-hidden-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.extra-scan-hidden-meta {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.extra-scan-hidden-note {
+  width: 100%;
+  min-height: 2.5rem;
+  resize: vertical;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-elevated, var(--bg));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.5rem;
 }
 
 .extra-scan-game-list {
