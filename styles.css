@@ -7822,6 +7822,18 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   margin: 0.15rem 0 0;
 }
 
+.extra-scan-hidden-subrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.extra-scan-hidden-subrow .extra-scan-hidden-sub {
+  margin: 0;
+}
+
 .extra-scan-hidden-row {
   display: flex;
   gap: 0.65rem;
@@ -7830,6 +7842,18 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
+}
+
+.extra-scan-hidden-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  align-items: stretch;
+}
+
+.extra-scan-hidden-actions .btn {
+  white-space: nowrap;
 }
 
 .extra-scan-hidden-row-suggest {

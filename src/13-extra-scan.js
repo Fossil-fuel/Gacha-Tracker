@@ -104,6 +104,48 @@
     save();
   }
 
+  function clearExtraScanSighting(game, label) {
+    const scan = ensureExtraScan(game);
+    if (!scan.sightings || typeof scan.sightings !== "object") return false;
+    let removed = false;
+    Object.keys(scan.sightings).forEach((key) => {
+      const hit = scan.sightings[key];
+      if (!hit) {
+        delete scan.sightings[key];
+        removed = true;
+        return;
+      }
+      if (extraScanLabelsMatch(hit.label || key, label)) {
+        delete scan.sightings[key];
+        removed = true;
+      }
+    });
+    if (removed) save();
+    return removed;
+  }
+
+  /** Drop open recurring flags (not hidden entries). Keeps hide-list decisions. */
+  function clearExtraScanOpenFlags(game) {
+    const scan = ensureExtraScan(game);
+    if (!scan.sightings || typeof scan.sightings !== "object") return 0;
+    let removed = 0;
+    Object.keys(scan.sightings).forEach((key) => {
+      const hit = scan.sightings[key];
+      if (!hit) {
+        delete scan.sightings[key];
+        removed += 1;
+        return;
+      }
+      const label = hit.label || key;
+      if (extraScanHiddenEntry(scan, label)) return;
+      if (!extraScanIsRecurring(scan, label)) return;
+      delete scan.sightings[key];
+      removed += 1;
+    });
+    if (removed) save();
+    return removed;
+  }
+
   function recordExtraScanSightings(game, tasks, versionLabel) {
     const scan = ensureExtraScan(game);
     const now = new Date().toISOString();
@@ -658,10 +700,23 @@
       }
 
       if (recurringOpen.length) {
+        const subRow = document.createElement("div");
+        subRow.className = "extra-scan-hidden-subrow";
         const sub = document.createElement("p");
         sub.className = "endgame-currency-desc extra-scan-hidden-sub";
         sub.textContent = "Seen across scans — not hidden yet";
-        hideList.appendChild(sub);
+        const clearAll = document.createElement("button");
+        clearAll.type = "button";
+        clearAll.className = "btn btn-ghost btn-sm";
+        clearAll.textContent = "Clear all flags";
+        clearAll.title = "Remove these recurring flags without hiding the names from future scans. Saves space; they can flag again if they keep returning.";
+        clearAll.addEventListener("click", () => {
+          clearExtraScanOpenFlags(game);
+          paintHidden();
+        });
+        subRow.appendChild(sub);
+        subRow.appendChild(clearAll);
+        hideList.appendChild(subRow);
         recurringOpen.forEach((hit) => {
           const row = document.createElement("div");
           row.className = "extra-scan-hidden-row extra-scan-hidden-row-suggest";
@@ -689,6 +744,8 @@
           main.appendChild(name);
           main.appendChild(meta);
           main.appendChild(note);
+          const actions = document.createElement("div");
+          actions.className = "extra-scan-hidden-actions";
           const hide = document.createElement("button");
           hide.type = "button";
           hide.className = "btn btn-ghost btn-sm";
@@ -700,8 +757,19 @@
             });
             paintHidden();
           });
+          const clear = document.createElement("button");
+          clear.type = "button";
+          clear.className = "btn btn-ghost btn-sm";
+          clear.textContent = "Clear flag";
+          clear.title = "Forget this recurring flag without hiding the name. It can show up again after later scans.";
+          clear.addEventListener("click", () => {
+            clearExtraScanSighting(game, hit.label);
+            paintHidden();
+          });
+          actions.appendChild(hide);
+          actions.appendChild(clear);
           row.appendChild(main);
-          row.appendChild(hide);
+          row.appendChild(actions);
           hideList.appendChild(row);
         });
       }

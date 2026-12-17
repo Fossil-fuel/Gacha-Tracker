@@ -13,6 +13,7 @@
         "Home opens on the checklist, with Continue to Home from About and a first-run game picker when empty.",
         "Phone menu holds Discord, GitHub, and Ko-fi; Data uses a game dropdown; page descriptions can hide in Settings → Display.",
         "Scan updates drops description blurbs for every game, flags recurring names across scans, and lets you hide them from future scans with an optional note in Games → Data.",
+        "Clear flag / Clear all flags removes recurring suggestions you do not need without hiding the names from future scans.",
         "Time remaining fields clear properly when you type (manual reset, task edit, extracurricular).",
         "The public website does not include Scan updates.",
         "On iPhone, open the site in Safari and choose Share, then Add to Home Screen."
